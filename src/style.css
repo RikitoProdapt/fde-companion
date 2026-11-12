@@ -672,7 +672,7 @@ summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) 30px;
   grid-template-rows: auto 6px;
-  align-items: center;
+  align-items: end;
   gap: 8px 10px;
   border-bottom: 1px solid #ffffff06;
   flex-shrink: 0;
