@@ -393,9 +393,9 @@ summary {
 }
 .markdown code {
   font-family: "Cascadia Code", Consolas, monospace;
-  color: #b7d9ff;
-  background: #699bdf16;
-  border: 1px solid #80b9ff1c;
+  color: #ffe3a3;
+  background: #3b3020;
+  border: 1px solid #a38650;
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 0.87em;
@@ -403,12 +403,13 @@ summary {
 .markdown pre {
   overflow: auto;
   white-space: pre-wrap;
-  background: #080d1670;
-  border: 1px solid #ffffff08;
+  background: #10151d;
+  border: 1px solid #74849b;
   border-radius: 10px;
   padding: 17px;
 }
 .markdown pre code {
+  color: #f1f5f9;
   padding: 0;
   border: 0;
   background: none;
