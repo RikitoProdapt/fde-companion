@@ -31,6 +31,21 @@ test("字幕の途中修正と重複を整理する", () => {
     assert.equal(store.pendingSummary().words, 0);
     store.caption({ key: "1", text: "An API is reliable. Retry safely." });
     assert.equal(store.pendingSummary().words, 2);
+    assert.equal(store.translatedCaptions()[0].translation, null);
+    store.delivered(store.lectureDelta());
+    store.caption({ key: "1", text: "A transaction is atomic." });
+    assert.equal(store.lectureDelta().length, 1);
+    assert.equal(store.lectureDelta()[0].id, rows[0].id);
+    assert.equal(store.pendingSummary().words, 0);
+    store.caption({ key: "12:legacy-1", text: "First sentence." });
+    store.caption({ key: "12:legacy-2", text: "Second sentence." });
+    const replay = [
+      { key: "teams:9f4e62a8-8034-4e9f-a15d-c72154dbaafa", text: "First sentence." },
+      { key: "teams:69829c2c-739f-413e-92ca-f6d3fa73415f", text: "Second sentence." },
+    ];
+    store.adoptNativeCaptions(12, replay);
+    for (const item of replay) assert.equal(store.caption({ ...item, key: "12:" + item.key }), false);
+    assert.equal(store.captions().length, 3);
   } finally {
     store.close();
   }

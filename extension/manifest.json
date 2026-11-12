@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Lecture Companion — Teams captions",
   "description": "表示中のTeams文字起こしを、PC内のLecture Companionへ送ります。",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minimum_chrome_version": "119",
   "permissions": [
     "storage",

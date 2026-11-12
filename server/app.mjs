@@ -592,6 +592,7 @@ export async function createApp({
         ) {
           let changed = false;
           const changedKeys = new Set();
+          store.adoptNativeCaptions(message.tabId, message.items.slice(0, 100));
           for (const item of message.items.slice(0, 100))
             if (typeof item.key === "string" && typeof item.text === "string") {
               const itemChanged = store.caption({

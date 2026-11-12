@@ -125,6 +125,7 @@
             ?.textContent?.trim() || "";
         return {
           node,
+          nativeIndex: [...document.querySelectorAll('[data-tid="closed-caption-text"]')].indexOf(node),
           text: text(node).replace(
             /^(?:Live Captions|ライブ字幕|文字起こし)\s*/i,
             "",

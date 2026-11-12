@@ -130,6 +130,31 @@ export class Store {
       .run("active", id);
     return true;
   }
+  adoptNativeCaptions(tabId, items) {
+    const marker = "native-captions:" + this.id + ":" + tabId;
+    if (this.meta(marker)) return;
+    const incoming = items.filter((item) => typeof item.key === "string" && /^teams:[0-9a-f-]{36}$/i.test(item.key) && typeof item.text === "string");
+    if (!incoming.length) return;
+    const previous = this.db.prepare("SELECT id,text,source_key FROM captions WHERE session=? AND source_key LIKE ? ORDER BY id DESC LIMIT 500").all(this.id, tabId + ":%").reverse();
+    const matches = [];
+    let end = previous.length;
+    for (let i = incoming.length - 1; i >= 0; i--) {
+      const text = incoming[i].text.replace(/\s+/g, " ").trim().slice(0, 6000);
+      for (let j = end - 1; j >= 0; j--) {
+        if (previous[j].text === text && !previous[j].source_key.startsWith(tabId + ":teams:")) {
+          matches.unshift({ row: previous[j], key: tabId + ":" + incoming[i].key, oldIndex: j, newIndex: i });
+          end = j;
+          break;
+        }
+      }
+    }
+    // Adopt an ordered replay, not a single repeated word such as "Yes".
+    if (matches.some((match, i) => i > 0 && match.oldIndex === matches[i - 1].oldIndex + 1 && match.newIndex === matches[i - 1].newIndex + 1)) {
+      const save = this.db.prepare("UPDATE captions SET source_key=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM captions WHERE session=? AND source_key=?)");
+      for (const match of matches) save.run(match.key, match.row.id, this.id, match.key);
+    }
+    this.meta(marker, "1");
+  }
   caption({ key, text, speaker = "", at = Date.now() }) {
     text = text.replace(/\s+/g, " ").trim().slice(0, 6000);
     if (!text || typeof key !== "string") return false;

@@ -1,13 +1,13 @@
 (() => {
   // A stale isolated-world flag can survive an extension reload. Replace the
   // old observer rather than incorrectly treating it as an active connection.
+  const retained = globalThis.__fdeCaptionReaderV2?.state;
   try {
     globalThis.__fdeCaptionReaderV2?.dispose?.();
   } catch {}
-  const prefix = crypto.randomUUID(),
-    nodes = new WeakMap();
+  const state = retained || { prefix: crypto.randomUUID(), nodes: new WeakMap(), counter: 0 };
+  const { prefix, nodes } = state;
   let enabled = false,
-    counter = 0,
     scheduled = null,
     poll = null,
     lastHealth = "";
@@ -33,7 +33,7 @@
       lastHealth = signature;
     }
     const items = [];
-    for (const { node, text, speaker } of entries) {
+    for (const { node, text, speaker, nativeIndex } of entries) {
       if (text.length > 6000) continue;
       const previous = nodes.get(node);
       if (previous?.text === text && !force) continue;
@@ -46,9 +46,9 @@
         (normalize(text).startsWith(normalize(previous.text)) ||
           normalize(previous.text).startsWith(normalize(text)) ||
           common > 0.65);
-      const key = revision ? previous.key : `${prefix}-${++counter}`;
+      const key = revision ? previous.key : `${prefix}-${++state.counter}`;
       nodes.set(node, { text, key });
-      items.push({ key, text, speaker });
+      items.push({ key, text, speaker, nativeIndex });
     }
     if (items.length) send({ type: "captions", items: items.slice(-100) });
   }
@@ -78,11 +78,13 @@
     }
     scan(true);
   }
-  const onMessage = (message) => {
+  const onMessage = (message, _sender, respond) => {
+    if (message.type === "reader-version-v2") respond("1.2.0");
     if (message.type === "config") configure(!!message.enabled);
   };
   chrome.runtime.onMessage.addListener(onMessage);
   globalThis.__fdeCaptionReaderV2 = {
+    state,
     dispose() {
       configure(false);
       try {
