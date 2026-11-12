@@ -380,7 +380,7 @@ summary {
   line-height: 1.95;
 }
 .markdown strong {
-  color: var(--text-emphasis);
+  color: inherit;
   font-weight: 600;
 }
 .markdown ul,
@@ -644,12 +644,12 @@ summary {
   border-color: #9e83bb;
 }
 .summary-toolbar {
-  height: 64px;
-  padding: 0 22px;
-  display: flex;
+  height: 52px;
+  padding: 0 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 34px;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   border-bottom: 1px solid #ffffff06;
   flex-shrink: 0;
 }
@@ -667,16 +667,52 @@ summary {
   white-space: nowrap;
 }
 .summary-create {
-  font-size: 11px;
-  gap: 6px;
-  color: #ffffff;
-  background: #ba91ff18;
-  border: 1px solid #ba91ff45;
-  border-radius: 7px;
-  padding: 5px 8px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: #292330;
+  background: var(--text-primary);
+  border: 1px solid #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px #00000040;
 }
 .summary-create:hover:not(:disabled) {
-  background: #ba91ff2b;
+  background: #ffffff;
+}
+.summary-create:disabled {
+  opacity: 0.65;
+}
+.summary-create[aria-busy="true"] {
+  opacity: 1;
+}
+.summary-create[aria-busy="true"] svg {
+  animation: summary-refresh 1.2s linear infinite;
+}
+@keyframes summary-refresh {
+  to { transform: rotate(360deg); }
+}
+.summary-toolbar > .summary-update-status {
+  display: block;
+  min-width: 0;
+  color: var(--text-muted);
+}
+.summary-update-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.summary-update-meta > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.summary-update-meta > span:last-child {
+  flex-shrink: 0;
+  color: var(--text-primary);
 }
 .summary-toolbar > span {
   font-size: 9px;
@@ -712,7 +748,7 @@ summary {
   font-weight: 650;
 }
 .summary-markdown strong {
-  color: var(--text-emphasis);
+  color: inherit;
   font-weight: 600;
 }
 .summary-markdown p {
@@ -750,34 +786,11 @@ summary {
   line-height: 1.9;
   overflow-wrap: anywhere;
 }
-.summary-footer {
-  margin: 0 22px 21px;
-  padding-top: 19px;
-  border-top: 1px solid #ffffff07;
-  flex-shrink: 0;
-}
-.summary-footer > div:first-child {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 10px;
-  color: #cacaca;
-}
-.summary-footer > div:first-child > span:last-child {
-  color: #fafafa;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-.summary-footer small {
-  font-size: 9px;
-  color: #bdbdbd;
-}
 .word-progress {
-  height: 3px;
-  background: #ffffff07;
+  height: 4px;
+  background: #17131d;
   border-radius: 3px;
-  margin-top: 11px;
+  margin-top: 4px;
   overflow: hidden;
 }
 .word-progress > span {
@@ -797,12 +810,6 @@ summary {
 .lecture-status > span:last-child {
   margin-left: auto;
   color: #d1d1d1;
-}
-.summary-footer > p {
-  font-size: 8px;
-  color: #a0a0a0;
-  line-height: 1.8;
-  margin: 13px 0 0;
 }
 .transcript-heading {
   display: flex;
@@ -1154,16 +1161,12 @@ summary {
   user-select: all;
 }
 .summary-toolbar {
-  height: 42px;
+  height: 52px;
   background: var(--summary-toolbar);
   border-bottom-color: #a48abc;
 }
 .summary-scroll {
   padding: 18px 16px;
-}
-.summary-footer {
-  margin: 0 16px 14px;
-  padding-top: 12px;
 }
 .message.assistant .message-content {
   padding: 12px 17px 15px;
@@ -1422,10 +1425,6 @@ summary {
   .summary-scroll {
     padding: 20px 17px;
   }
-  .summary-footer {
-    margin-left: 16px;
-    margin-right: 16px;
-  }
   .welcome h1 {
     font-size: 23px;
   }
@@ -1480,7 +1479,11 @@ summary {
   }
   .summary-toolbar {
     height: 55px;
-    padding: 0 12px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .summary-title > svg {
+    display: none;
   }
   .summary-toolbar h2 {
     font-size: 11px;
@@ -1496,17 +1499,6 @@ summary {
   }
   .summary-markdown {
     font-size: 12px;
-  }
-  .summary-footer {
-    margin: 0 12px 15px;
-  }
-  .summary-footer > div:first-child {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 7px;
-  }
-  .summary-footer > p {
-    display: none;
   }
   .lecture-status {
     flex-wrap: wrap;

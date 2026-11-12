@@ -808,19 +808,35 @@ function App() {
       </div>
       <aside className="summary-pane glass">
         <header className="summary-toolbar">
-          <div>
+          <div className="summary-title">
             <Icon name="notes" size={17} />
             <h2>要約</h2>
+          </div>
+          <div className="summary-update-status">
+            <div className="summary-update-meta">
+              <span>{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
+              <span>{Math.min(state?.pendingWords || 0, 300)} / 300 語</span>
+            </div>
+            <div
+              className="word-progress"
+              role="progressbar"
+              aria-label="自動更新までの字幕量"
+              aria-valuemin={0}
+              aria-valuemax={300}
+              aria-valuenow={Math.min(state?.pendingWords || 0, 300)}
+            >
+              <span style={{ width: Math.min(100, (state?.pendingWords || 0) / 3) + "%" }} />
+            </div>
           </div>
           <button
             className="summary-create"
             title="今何の話をしているか更新"
-            aria-label="要約を更新"
+            aria-label={state?.busy === "summary" ? "要約を更新中" : "要約を更新"}
+            aria-busy={state?.busy === "summary"}
             disabled={!state?.captionCount || !!state?.busy || !online}
             onClick={() => api("summary", {}).catch((e) => setError(e.message))}
           >
-            <Icon name="refresh" size={14} />
-            <span>{state?.busy === "summary" ? "更新中" : "更新"}</span>
+            <Icon name="refresh" size={18} />
           </button>
         </header>
         <div className="summary-scroll">
@@ -832,21 +848,6 @@ function App() {
           {state?.autoError && (
             <p className="summary-error">{state.autoError}</p>
           )}
-        </div>
-        <div className="summary-footer">
-          <div>
-            <span>{state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
-            <span>
-              {Math.min(state?.pendingWords || 0, 300)} <small>/ 300 語</small>
-            </span>
-          </div>
-          <div className="word-progress">
-            <span
-              style={{
-                width: Math.min(100, (state?.pendingWords || 0) / 3) + "%",
-              }}
-            />
-          </div>
         </div>
       </aside>
     </div>
