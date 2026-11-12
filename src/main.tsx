@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 
 type Message = {
@@ -490,20 +492,22 @@ function App() {
         >
           {tab === "subtitles" ? (
             <div className="subtitles">
-              <div className="transcript-heading">
-                <span>講義の言葉を、そのまま。</span>
-                <small>300語ごとに翻訳</small>
-              </div>
               {!state?.captions.length && (
                 <div className="empty-transcript">
                   <Icon name="captions" size={30} />
-                  <p>字幕を取得すると、原文と翻訳が並びます。</p>
+                  <p>字幕なし</p>
                 </div>
               )}
               {!!state?.captions.length && (
                 <div className="subtitle-labels">
-                  <span>ORIGINAL</span>
-                  <span>日本語訳</span>
+                  <span>
+                    <Icon name="captions" size={14} />
+                    原文
+                  </span>
+                  <span>
+                    <Icon name="translate" size={14} />
+                    日本語訳
+                  </span>
                 </div>
               )}
               {state?.captions.map((c) => (
@@ -525,24 +529,6 @@ function App() {
             </div>
           ) : (
             <>
-              {!messages.length && (
-                <div className="welcome">
-                  <div className="welcome-symbol">
-                    <Icon name="wave" size={32} />
-                  </div>
-                  <span className="eyebrow">STAY WITH THE LECTURE</span>
-                  <h1>気になった、その瞬間に。</h1>
-                  <p>
-                    講義を聴きながら、自然に会話を。
-                    <br />
-                    原文を読んでいるアシスタントが、一緒に考えます。
-                  </p>
-                  <div className="welcome-examples">
-                    <span>「今の説明をかみ砕いて」</span>
-                    <span>「idempotent って何？」</span>
-                  </div>
-                </div>
-              )}
               <div className="message-list">
                 {messages.map((message) => (
                   <article
@@ -551,7 +537,7 @@ function App() {
                   >
                     {message.role !== "user" && (
                       <div className="assistant-mark">
-                        <Icon name="sparkle" size={15} />
+                        <Icon name="wave" size={15} />
                       </div>
                     )}
                     <div className="message-content">
@@ -561,13 +547,13 @@ function App() {
                       </small>
                       <div className="markdown">
                         {message.text ? (
-                          <ReactMarkdown>{message.text}</ReactMarkdown>
+                          <MarkdownText text={message.text} />
                         ) : (
                           <p className="thinking">
                             <span />
                             <span />
                             <span />
-                            講義の文脈を確認しています
+                            回答中
                           </p>
                         )}
                       </div>
@@ -608,15 +594,11 @@ function App() {
                   if (input.trim()) submit(e);
                 }
               }}
-              placeholder="講義について、そのまま聞いてみる…"
+              placeholder="質問を入力"
               aria-label="講義について質問"
               maxLength={6000}
             />
             <div className="composer-bottom">
-              <span>
-                <span className={"live-dot" + (active ? " live" : "")} />
-                講義の原文を参照
-              </span>
               <div>
                 {state?.busy === "answer" && (
                   <button
@@ -642,10 +624,6 @@ function App() {
               </div>
             </div>
           </form>
-          <div className="composer-hint">
-            <span>Enter で送信 · Shift + Enter で改行</span>
-            <span>同じスレッドで会話を継続</span>
-          </div>
         </div>
       </section>
       <div
@@ -690,30 +668,18 @@ function App() {
       <aside className="summary-pane glass">
         <header className="summary-toolbar">
           <div>
-            <Icon name="sparkle" size={17} />
-            <h2>現在の要約</h2>
+            <Icon name="notes" size={17} />
+            <h2>要約</h2>
           </div>
-          <span className={state?.busy === "summary" ? "summary-working" : ""}>
-            {state?.busy === "summary" ? "更新中" : "自動更新"}
-          </span>
+          {state?.busy === "summary" && (
+            <span className="summary-working">更新中</span>
+          )}
         </header>
         <div className="summary-scroll">
           {state?.summary ? (
-            <div className="markdown summary-markdown">
-              <ReactMarkdown>{state.summary}</ReactMarkdown>
-            </div>
+            <SummaryContent value={state.summary} />
           ) : (
-            <div className="summary-empty">
-              <div>
-                <Icon name="sparkle" size={24} />
-              </div>
-              <h3>講義の流れを、ここに。</h3>
-              <p>
-                新しい字幕が300語たまると、
-                <br />
-                要点と翻訳を自動で更新します。
-              </p>
-            </div>
+            <p className="summary-pending">未生成</p>
           )}
           {state?.autoError && (
             <p className="summary-error">{state.autoError}</p>
@@ -721,7 +687,7 @@ function App() {
         </div>
         <div className="summary-footer">
           <div>
-            <span>次の自動更新まで</span>
+            <span>要約・翻訳</span>
             <span>
               {Math.min(state?.pendingWords || 0, 300)} <small>/ 300 語</small>
             </span>
@@ -738,14 +704,96 @@ function App() {
             {captionStatus}
             <span>{state?.captionCount || 0} 件</span>
           </div>
-          <p>PC内に保存 · AI処理時のみ必要な内容を送信</p>
         </div>
       </aside>
     </div>
   );
 }
+function MarkdownText({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        table: ({ node, ...props }) => (
+          <div className="table-scroll">
+            <table {...props} />
+          </div>
+        ),
+      }}
+    >
+      {normalizeMarkdown(text)}
+    </ReactMarkdown>
+  );
+}
+function SummaryContent({ value }: { value: string }) {
+  let summary: {
+    topic: string;
+    points: string[];
+    terms: { term: string; meaning: string }[];
+  };
+  try {
+    const parsed = JSON.parse(value);
+    if (
+      typeof parsed.topic !== "string" ||
+      !Array.isArray(parsed.points) ||
+      !Array.isArray(parsed.terms)
+    )
+      throw new Error();
+    summary = parsed;
+  } catch {
+    const lines = value.split(/\n+/).filter(Boolean);
+    summary = {
+      topic:
+        lines.find((l) => /^#{1,3}\s/.test(l))?.replace(/^#+\s*/, "") || "—",
+      points: lines
+        .filter((l) => !/^#{1,3}\s/.test(l))
+        .map((l) => l.replace(/^[-*]\s*/, "")),
+      terms: [],
+    };
+  }
+  return (
+    <div className="fixed-summary markdown">
+      <section>
+        <h3>テーマ</h3>
+        <p className="summary-topic">{summary.topic || "—"}</p>
+      </section>
+      <section>
+        <h3>要点</h3>
+        {summary.points.length ? (
+          <ul>
+            {summary.points.map((point, i) => (
+              <li key={i}>
+                <MarkdownText text={point} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="summary-pending">—</p>
+        )}
+      </section>
+      <section>
+        <h3>用語</h3>
+        {summary.terms.length ? (
+          <dl>
+            {summary.terms.map((item, i) => (
+              <div key={i}>
+                <dt>{item.term}</dt>
+                <dd>{item.meaning}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="summary-pending">—</p>
+        )}
+      </section>
+    </div>
+  );
+}
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    notes: "M6 3h9l3 3v15H6zM14 3v5h4M9 12h6M9 16h6",
+    translate:
+      "M3 5h12M9 3v2M5 8c2 5 6 8 10 9M13 8c-2 5-5 8-10 10m13-8 5 11m-7-3h8",
     wave: "M4 9v6m4-10v14m4-17v20m4-17v14m4-10v6",
     chat: "M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 1-2Z",
     captions: "M4 5h16v14H4zM7 10h4m2 0h4M7 14h3m2 0h5",

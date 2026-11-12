@@ -49,7 +49,11 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
       const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
       if (payload.request.type === "summary_translation")
         return JSON.stringify({
-          summary: "冪等性の説明です。",
+          summary: {
+            topic: "APIの冪等性",
+            points: ["同じ操作を繰り返しても結果が変わらない。"],
+            terms: [{ term: "idempotent", meaning: "冪等な" }],
+          },
           translations: payload.request.translationTargets.map((c) => ({
             id: c.id,
             translation: "日本語訳です。",
@@ -120,6 +124,7 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
   assert.equal(ai.prompts.length, 1);
   assert.equal(app.state().pendingWords, 0);
   assert.equal(app.state().captions[0].translation, "日本語訳です。");
+  assert.equal(JSON.parse(app.state().summary).topic, "APIの冪等性");
   await app.understand();
   assert.equal(ai.prompts.length, 1);
   captionText += " " + Array(299).fill("new").join(" ");
