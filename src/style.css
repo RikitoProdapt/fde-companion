@@ -2,7 +2,7 @@
   color-scheme: dark;
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", sans-serif;
-  color: #f8f8f8;
+  color: var(--text-primary);
   background: #080c12;
   --canvas: #080c12;
   --panel: #222c38;
@@ -12,6 +12,17 @@
   --question: #155760;
   --input: #414e60;
   --panel-border: #71849d;
+  --text-primary: #f5f5f3;
+  --text-heading: #ffffff;
+  --text-quote: #c0c0c0;
+  --text-muted: #aaaaaa;
+  --text-emphasis: #ffe0a3;
+  --text-link: #ffd28b;
+  --quote-surface: #191d25;
+  --quote-border: #8b8b8b;
+  --code-surface: #10151d;
+  --inline-code-surface: #3b3020;
+  --summary-toolbar: #433451;
   --blue: #8ebfff;
   --mint: #74dfb5;
   --violet: #c5a5ff;
@@ -357,19 +368,19 @@ summary {
   margin: 7px 0 13px;
 }
 .message time {
-  color: #b2b2b2;
+  color: var(--text-muted);
   font-size: 9px;
 }
 .message .markdown {
   font-size: 14px;
-  color: #f5f5f5;
+  color: var(--text-primary);
 }
 .markdown p {
   margin: 0 0 15px;
   line-height: 1.95;
 }
 .markdown strong {
-  color: #f1f1f1;
+  color: var(--text-emphasis);
   font-weight: 600;
 }
 .markdown ul,
@@ -384,7 +395,7 @@ summary {
 .markdown h3 {
   font-size: 15px;
   font-weight: 600;
-  color: #ebebeb;
+  color: var(--text-heading);
   margin: 22px 0 12px;
   line-height: 1.8;
 }
@@ -393,8 +404,8 @@ summary {
 }
 .markdown code {
   font-family: "Cascadia Code", Consolas, monospace;
-  color: #ffe3a3;
-  background: #3b3020;
+  color: var(--text-emphasis);
+  background: var(--inline-code-surface);
   border: 1px solid #a38650;
   padding: 1px 5px;
   border-radius: 4px;
@@ -403,27 +414,35 @@ summary {
 .markdown pre {
   overflow: auto;
   white-space: pre-wrap;
-  background: #10151d;
+  background: var(--code-surface);
   border: 1px solid #74849b;
   border-radius: 10px;
   padding: 17px;
 }
 .markdown pre code {
-  color: #f9f9f9;
+  color: var(--text-primary);
   padding: 0;
   border: 0;
   background: none;
   line-height: 1.8;
 }
 .markdown a {
-  color: #ffd28b;
+  color: var(--text-link);
   text-underline-offset: 3px;
 }
 .markdown blockquote {
-  border-left: 2px solid #9590bf55;
-  padding-left: 16px;
-  margin-left: 0;
-  color: #bababa;
+  border-left: 3px solid var(--quote-border);
+  background: var(--quote-surface);
+  padding: 11px 14px;
+  margin: 14px 0;
+  border-radius: 0 7px 7px 0;
+  color: var(--text-quote);
+}
+.markdown blockquote strong {
+  color: inherit;
+}
+.markdown blockquote > :last-child {
+  margin-bottom: 0;
 }
 .message.user {
   justify-content: flex-end;
@@ -678,18 +697,19 @@ summary {
 }
 .summary-markdown {
   font-size: 13px;
-  color: #b8b8b8;
+  color: var(--text-primary);
   line-height: 1.95;
 }
 .summary-markdown h1,
 .summary-markdown h2,
 .summary-markdown h3 {
   font-size: 13px;
-  color: #e2e2e2;
+  color: var(--text-heading);
+  font-weight: 650;
 }
 .summary-markdown strong {
-  color: #d9d9d9;
-  font-weight: 500;
+  color: var(--text-emphasis);
+  font-weight: 600;
 }
 .summary-markdown p {
   margin-bottom: 16px;
@@ -828,7 +848,7 @@ summary {
 }
 .caption-time {
   font-size: 10px;
-  color: #c9c9c9;
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   margin-right: 9px;
   white-space: nowrap;
@@ -876,7 +896,7 @@ summary {
 }
 .thread-list time {
   font-size: 10px;
-  color: #cacaca;
+  color: var(--text-muted);
 }
 .thread-selected {
   position: absolute;
@@ -886,10 +906,10 @@ summary {
   color: #ffffff;
 }
 .subtitle-pair > div:first-child {
-  color: #dfdfdf;
+  color: var(--text-quote);
 }
 .subtitle-pair > div:last-child {
-  color: #f4f4f4;
+  color: var(--text-primary);
   padding-top: 0;
 }
 .translation-pending {
@@ -1003,12 +1023,12 @@ summary {
 }
 .table-scroll th {
   font-weight: 600;
-  color: #ffffff;
+  color: var(--text-heading);
   background: #528dd52b;
   white-space: nowrap;
 }
 .table-scroll td {
-  color: #f5f5f5;
+  color: var(--text-primary);
   min-width: 105px;
 }
 .table-scroll td + td,
@@ -1131,7 +1151,7 @@ summary {
 }
 .summary-toolbar {
   height: 42px;
-  background: #433451;
+  background: var(--summary-toolbar);
   border-bottom-color: #a48abc;
 }
 .summary-scroll {
@@ -1163,7 +1183,7 @@ summary {
   color: #ededed;
 }
 .message.user .markdown {
-  color: #ffffff;
+  color: var(--text-primary);
 }
 .fixed-summary section + section {
   margin-top: 18px;

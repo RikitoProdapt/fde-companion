@@ -809,12 +809,12 @@ function App() {
         <header className="summary-toolbar">
           <div>
             <Icon name="notes" size={17} />
-            <h2>今の話題</h2>
+            <h2>要約</h2>
           </div>
           <button
             className="summary-create"
             title="今何の話をしているか更新"
-            aria-label="今の話題を更新"
+            aria-label="要約を更新"
             disabled={!state?.captionCount || !!state?.busy || !online}
             onClick={() => api("summary", {}).catch((e) => setError(e.message))}
           >
