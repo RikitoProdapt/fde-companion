@@ -467,6 +467,59 @@ summary {
 .markdown blockquote > :last-child {
   margin-bottom: 0;
 }
+.quote-fold {
+  margin: 14px 0;
+  min-width: 0;
+  color: var(--text-quote);
+  background: var(--quote-surface);
+  border-left: 3px solid var(--quote-border);
+  border-radius: 0 7px 7px 0;
+}
+.quote-fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 12px;
+  list-style: none;
+  cursor: pointer;
+  line-height: 1.6;
+}
+.quote-fold > summary::-webkit-details-marker {
+  display: none;
+}
+.quote-fold > summary::before {
+  content: "›";
+  flex: 0 0 10px;
+  font-size: 18px;
+  line-height: 1;
+}
+.quote-fold[open] > summary::before {
+  transform: rotate(90deg);
+}
+.quote-fold > summary:focus-visible {
+  outline: 2px solid var(--text-emphasis);
+  outline-offset: 2px;
+}
+.quote-preview {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.quote-open-label,
+.quote-fold[open] .quote-preview {
+  display: none;
+}
+.quote-fold[open] > summary > .quote-open-label {
+  display: inline;
+}
+.markdown .quote-fold > blockquote {
+  margin: 0;
+  padding: 0 12px 10px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
 .message.user {
   justify-content: flex-end;
   margin-left: 40px;

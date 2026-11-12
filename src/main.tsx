@@ -852,8 +852,30 @@ function App() {
     </div>
   );
 }
+function quoteText(children: React.ReactNode): string {
+  return React.Children.toArray(children).map((child) => {
+    if (typeof child === "string" || typeof child === "number") return String(child);
+    if (React.isValidElement<{ children?: React.ReactNode }>(child)) return quoteText(child.props.children);
+    return "";
+  }).join("");
+}
+
+function CollapsedQuote({ children }: { children?: React.ReactNode }) {
+  const firstLine = quoteText(children).trim().split(/\r?\n/)[0];
+  return (
+    <details className="quote-fold">
+      <summary aria-label="引用を開閉">
+        <span className="quote-preview">{firstLine || "引用"}</span>
+        <span className="quote-open-label">引用</span>
+      </summary>
+      <blockquote>{children}</blockquote>
+    </details>
+  );
+}
+
 const MarkdownText = React.memo(function MarkdownText({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const components = useMemo<Components>(() => ({
+    blockquote: ({ children }) => <CollapsedQuote>{children}</CollapsedQuote>,
     pre: ({ node, children, ...props }) => {
       const child = React.Children.toArray(children)[0];
       if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child) &&
