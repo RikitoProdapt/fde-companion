@@ -194,5 +194,8 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   assert.equal(manual.status, 202);
   await wait(() => app.state().pendingWords === 0 && !app.state().busy);
   assert.equal(ai.threads.at(-1), previousThread);
+  const manualPayload = JSON.parse(ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1));
+  assert.equal(manualPayload.request.question, "今何の話をしている？");
+  assert.equal(manualPayload.request.recentCaptions.at(-1).text, captionText);
   ws.close();
 });

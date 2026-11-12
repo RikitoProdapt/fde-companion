@@ -231,13 +231,8 @@ export async function createApp({
     const watermark = Date.now();
     const unprocessed = store.pendingSummary();
     if (!force && unprocessed.words < 300) return;
-    const pending = [];
-    let words = 0;
-    for (const row of unprocessed.captions) {
-      pending.push(row);
-      words += row.addedWords;
-      if (words >= 300) break;
-    }
+    const pending = unprocessed.captions;
+    const recentCaptions = store.captions(20).map(({ id, text, at }) => ({ id, text, at }));
     const epoch = generation;
     busy = "summary";
     const abort = new AbortController();
@@ -247,8 +242,10 @@ export async function createApp({
       const result = await lectureTurn(
         {
           type: "summary",
+          question: "今何の話をしている？",
+          recentCaptions,
           instruction:
-            "このスレッドで読んだ講義原文をもとに現在までの要約を更新してください。summaryにはそのまま画面に表示できる完成済みMarkdownを入れてください。講義の具体的な論点名を###見出しにし、各見出しの下を短い-箇条書きで整理してください。見出しは最大5個、各見出しの箇条書きは最大3個、全体は日本語800字以内。概念・手順・注意点を内容に応じて分けてください。講義にある例だけを使い、用語は関連する箇条書き内で説明してください。抽象的な『テーマ』『要点』だけの見出し、空の見出し、空の箇条書き、番号だけの行、ダッシュの穴埋め、長い一段落は出さないでください。指定のJSONだけ返してください。",
+            "右欄に表示する『今何の話をしている？』への回答をsummaryに完成済みMarkdownで入れてください。recentCaptionsは直近20件の原文です。末尾の最新発言を最優先し、今説明している内容を最初の具体的な###見出しと短い-箇条書きで示してください。続ける場合も新しい論点から順にし、既に終わった古い話題や講義全体の累積要約を残さないでください。過去の講義と会話は現在の話題の意味を理解する補足にだけ使ってください。各論点は『具体的な見出し → 根拠の短い英語原文の引用と字幕番号（caption.id） → 日本語訳・説明』で整理し、参照できる時刻も添えてください。引用は実際の原文だけを使い、英文・番号・時刻を作らないでください。同じIDの修正があれば最新版を使ってください。『今説明中』『次に行うと明言された予定』『完了済み』を混同せず、最新発言より広い工程に言い換えないでください。次の予定は明確な英文の根拠がある場合だけ最後に短く示してください。見出しは最大3個、論点は合計3個程度、日本語の説明は600字以内。空の見出し・空の箇条書き・穴埋め・推測した進行は出さず、現在位置が分からなければその旨を示してください。指定のJSONだけ返してください。",
         },
         { signal: abort.signal, outputSchema: ANALYSIS_SCHEMA },
       );
@@ -366,7 +363,7 @@ export async function createApp({
     if (busy || pendingQuestions)
       return res
         .status(409)
-        .json({ error: "AI処理が終わってから作成してください。" });
+        .json({ error: "AI処理が終わってから更新してください。" });
     if (!store.captions(1).length)
       return res.status(409).json({ error: "要約する字幕がありません。" });
     enqueue(() => understand({ force: true }));

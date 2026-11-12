@@ -809,17 +809,17 @@ function App() {
         <header className="summary-toolbar">
           <div>
             <Icon name="notes" size={17} />
-            <h2>要約</h2>
+            <h2>今の話題</h2>
           </div>
           <button
             className="summary-create"
-            title="現在までの講義を手動で要約"
-            aria-label="要約を作成"
+            title="今何の話をしているか更新"
+            aria-label="今の話題を更新"
             disabled={!state?.captionCount || !!state?.busy || !online}
             onClick={() => api("summary", {}).catch((e) => setError(e.message))}
           >
             <Icon name="refresh" size={14} />
-            <span>{state?.busy === "summary" ? "作成中" : "作成"}</span>
+            <span>{state?.busy === "summary" ? "更新中" : "更新"}</span>
           </button>
         </header>
         <div className="summary-scroll">
@@ -834,7 +834,7 @@ function App() {
         </div>
         <div className="summary-footer">
           <div>
-            <span>要約・翻訳</span>
+            <span>{state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
             <span>
               {Math.min(state?.pendingWords || 0, 300)} <small>/ 300 語</small>
             </span>
