@@ -813,31 +813,29 @@ function App() {
             <Icon name="notes" size={17} />
             <h2>要約</h2>
           </div>
-          <span className="summary-updated-at">{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
-          <div className="summary-update-row">
-            <div className="summary-progress-control">
-              <div
-              className="word-progress"
-              role="progressbar"
-              aria-label="自動更新までの字幕量"
-              aria-valuemin={0}
-              aria-valuemax={300}
-              aria-valuenow={Math.min(state?.pendingWords || 0, 300)}
-              >
-                <span style={{ width: Math.min(100, (state?.pendingWords || 0) / 3) + "%" }} />
-              </div>
-              <button
+          <button
             className="summary-create"
             title="今何の話をしているか更新"
             aria-label={state?.busy === "summary" ? "要約を更新中" : "要約を更新"}
             aria-busy={state?.busy === "summary"}
             disabled={!state?.captionCount || !!state?.busy || !online}
             onClick={() => api("summary", {}).catch((e) => setError(e.message))}
-              >
-                <Icon name="refresh" size={16} />
-              </button>
-            </div>
+          >
+            <Icon name="refresh" size={16} />
+          </button>
+          <div className="summary-update-meta">
+            <span className="summary-updated-at">{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
             <span className="summary-word-count">{Math.min(state?.pendingWords || 0, 300)} / 300 語</span>
+          </div>
+          <div
+            className="word-progress"
+            role="progressbar"
+            aria-label="自動更新までの字幕量"
+            aria-valuemin={0}
+            aria-valuemax={300}
+            aria-valuenow={Math.min(state?.pendingWords || 0, 300)}
+          >
+            <span style={{ width: Math.min(100, (state?.pendingWords || 0) / 3) + "%" }} />
           </div>
         </header>
         <div className="summary-scroll">
