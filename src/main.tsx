@@ -51,6 +51,32 @@ type AppState = {
   frame: { id: string; at: number; ocr: string; image: string } | null;
 };
 function App() {
+  const [chats, setChats] = useState<
+    {
+      id: string;
+      title: string;
+      created: number | null;
+      updated: number | null;
+    }[]
+  >([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyMenu = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!historyOpen) return;
+    const close = (event: PointerEvent) => {
+      if (!historyMenu.current?.contains(event.target as Node))
+        setHistoryOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHistoryOpen(false);
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [historyOpen]);
   const layout = useRef<HTMLDivElement | null>(null),
     dragging = useRef(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -93,6 +119,10 @@ function App() {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    if (!res.headers.get("content-type")?.includes("application/json"))
+      throw new Error(
+        "APIの更新が反映されていません。アプリを再読み込みしてください。",
+      );
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "接続に失敗しました。");
     return data;
@@ -359,6 +389,29 @@ function App() {
         setError("");
       })
       .catch((e) => setError(e.message));
+  async function toggleHistory() {
+    try {
+      if (historyOpen) {
+        setHistoryOpen(false);
+        return;
+      }
+      setChats((await api("chats")).chats);
+      setHistoryOpen(true);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function selectThread(id: string) {
+    try {
+      nearBottom.current = true;
+      const data = await api("chats/select", { id });
+      setMessages(data.messages);
+      setTab("chat");
+      setHistoryOpen(false);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   const screenAction = () =>
     stream.current
       ? captureFrame(true)
@@ -408,6 +461,44 @@ function App() {
         >
           <Icon name="plus" size={18} />
         </button>
+        <div className="thread-menu" ref={historyMenu}>
+          <button
+            className="icon-button"
+            aria-label="スレッド履歴"
+            title="スレッド履歴"
+            aria-expanded={historyOpen}
+            onClick={toggleHistory}
+          >
+            <Icon name="history" size={18} />
+          </button>
+          {historyOpen && (
+            <div className="thread-list" role="menu" aria-label="スレッド履歴">
+              {chats.map((chat) => (
+                <button
+                  key={chat.id}
+                  role="menuitem"
+                  className={chat.id === state?.chatId ? "current" : ""}
+                  onClick={() => selectThread(chat.id)}
+                >
+                  <span className="thread-title">{chat.title}</span>
+                  {chat.updated && (
+                    <time>
+                      {new Date(chat.updated).toLocaleDateString("ja-JP", {
+                        month: "numeric",
+                        day: "numeric",
+                        timeZone: "Asia/Kolkata",
+                      })}{" "}
+                      {time(chat.updated)}
+                    </time>
+                  )}
+                  {chat.id === state?.chatId && (
+                    <span className="thread-selected">●</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="global-connections">
           {state?.teams && state.teams.length > 1 ? (
             <label className="global-teams">
@@ -554,15 +645,17 @@ function App() {
               {state?.captions.map((c) => (
                 <article className="subtitle-pair" key={c.id}>
                   <div lang="en">
-                    <small>
-                      {time(c.at)}
-                      {c.speaker ? " · " + c.speaker : ""}
-                    </small>
-                    <p>{c.text}</p>
+                    <p>
+                      <time className="caption-time">{time(c.at)}</time>
+                      {c.text}
+                    </p>
                   </div>
                   <div lang="ja">
-                    <p className={c.translation ? "" : "translation-pending"}>
-                      {c.translation || "未翻訳"}
+                    <p
+                      className={c.translation ? "" : "translation-pending"}
+                      title={c.translation ? undefined : "翻訳待ち"}
+                    >
+                      {c.translation || "—"}
                     </p>
                   </div>
                 </article>
@@ -594,7 +687,7 @@ function App() {
                             <span />
                             <span />
                             <span />
-                            回答中
+                            {state?.busy === "answer" ? "回答中" : "停止"}
                           </p>
                         )}
                       </div>
@@ -712,9 +805,16 @@ function App() {
             <Icon name="notes" size={17} />
             <h2>要約</h2>
           </div>
-          {state?.busy === "summary" && (
-            <span className="summary-working">更新中</span>
-          )}
+          <button
+            className="summary-create"
+            title="現在までの講義を手動で要約"
+            aria-label="要約を作成"
+            disabled={!state?.captionCount || !!state?.busy || !online}
+            onClick={() => api("summary", {}).catch((e) => setError(e.message))}
+          >
+            <Icon name="refresh" size={14} />
+            <span>{state?.busy === "summary" ? "作成中" : "作成"}</span>
+          </button>
         </header>
         <div className="summary-scroll">
           {state?.summary ? (
@@ -785,21 +885,11 @@ function SummaryContent({ value }: { value: string }) {
       ),
     };
   } catch {
-    const lines = value.split(/\n+/).filter(Boolean);
-    summary = {
-      topic:
-        lines.find((l) => /^#{1,3}\s/.test(l))?.replace(/^#+\s*/, "") || "—",
-      points: [
-        {
-          title: "",
-          details: lines
-            .filter((l) => !/^#{1,3}\s/.test(l))
-            .map((l) => l.replace(/^[-*]\s*/, "")),
-          example: "",
-        },
-      ],
-      terms: [],
-    };
+    return (
+      <div className="markdown summary-markdown">
+        <MarkdownText text={value} />
+      </div>
+    );
   }
   return (
     <div className="fixed-summary markdown">
@@ -860,6 +950,8 @@ function SummaryContent({ value }: { value: string }) {
 }
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
+    history: "M4 5v5h5M4 10a8 8 0 1 1 1 7m7-12v7l4 2",
     teams: "M3 7h8v12H3zM13 8h7v10h-7M5 3h4v2H5zM15 3h3v3h-3z",
     settings: "M4 7h16M4 17h16M8 4v6M16 14v6",
     notes: "M6 3h9l3 3v15H6zM14 3v5h4M9 12h6M9 16h6",

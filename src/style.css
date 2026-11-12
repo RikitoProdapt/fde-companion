@@ -634,6 +634,18 @@ summary {
   margin: 0;
   white-space: nowrap;
 }
+.summary-create {
+  font-size: 11px;
+  gap: 6px;
+  color: #dec8ff;
+  background: #ba91ff18;
+  border: 1px solid #ba91ff45;
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+.summary-create:hover:not(:disabled) {
+  background: #ba91ff2b;
+}
 .summary-toolbar > span {
   font-size: 9px;
   color: #64687f;
@@ -778,14 +790,17 @@ summary {
 .subtitle-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 25px;
+  gap: 18px;
 }
 .subtitle-labels {
-  padding-top: 24px;
-  font-size: 9px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #172235f5;
+  font-size: 11px;
   letter-spacing: 1.4px;
   color: #85d5e9;
-  padding: 0 0 14px;
+  padding: 10px 0;
   border-bottom: 1px solid #ffffff08;
 }
 .subtitle-labels > span:last-child {
@@ -794,30 +809,83 @@ summary {
 }
 .subtitle-pair {
   border-bottom: 1px solid #ffffff07;
-  padding: 17px 0;
+  padding: 9px 0;
   font-size: 13px;
-  line-height: 1.9;
+  line-height: 1.65;
   overflow-wrap: anywhere;
-}
-.subtitle-pair small {
-  display: block;
-  font-size: 9px;
-  color: #48556e;
-  margin-bottom: 8px;
 }
 .subtitle-pair p {
   margin: 0;
+}
+.caption-time {
+  font-size: 10px;
+  color: #94acc9;
+  font-variant-numeric: tabular-nums;
+  margin-right: 9px;
+  white-space: nowrap;
+}
+.thread-menu {
+  position: relative;
+  flex-shrink: 0;
+}
+.thread-list {
+  position: absolute;
+  left: 0;
+  top: 35px;
+  width: 330px;
+  max-width: 80vw;
+  max-height: 370px;
+  overflow: auto;
+  padding: 5px;
+  background: #1d2b42;
+  border: 1px solid #90add26b;
+  border-radius: 11px;
+  box-shadow: 0 15px 40px #0008;
+  z-index: 10;
+}
+.thread-list > button {
+  position: relative;
+  width: 100%;
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  text-align: left;
+  padding: 11px 28px 11px 11px;
+  border-radius: 7px;
+}
+.thread-list > button.current {
+  background: #75a8ff19;
+}
+.thread-title {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #dae5f7;
+}
+.thread-list time {
+  font-size: 10px;
+  color: #98adca;
+}
+.thread-selected {
+  position: absolute;
+  right: 11px;
+  top: 15px;
+  font-size: 8px;
+  color: #8ebfff;
 }
 .subtitle-pair > div:first-child {
   color: #b5c9df;
 }
 .subtitle-pair > div:last-child {
   color: #e4dcf4;
-  padding-top: 25px;
+  padding-top: 0;
 }
 .translation-pending {
   font-size: 11px;
-  color: #c1aa7d !important;
+  color: #8191aa !important;
 }
 .empty-transcript {
   display: flex;

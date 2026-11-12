@@ -59,6 +59,30 @@ export class Store {
     this.meta("active_chat:" + this.id, this.chatId);
     return this.chatId;
   }
+  chats() {
+    const rows = this.db
+      .prepare(
+        "SELECT m.chat AS id,MIN(m.at) AS created,MAX(m.at) AS updated,(SELECT text FROM messages f WHERE f.session=m.session AND f.chat=m.chat AND f.role='user' ORDER BY f.at,f.rowid LIMIT 1) AS title FROM messages m WHERE m.session=? AND m.chat IS NOT NULL GROUP BY m.chat ORDER BY updated DESC",
+      )
+      .all(this.id);
+    if (!rows.some((row) => row.id === this.chatId))
+      rows.unshift({
+        id: this.chatId,
+        created: null,
+        updated: null,
+        title: "新しいスレッド",
+      });
+    return rows.map((row) => ({
+      ...row,
+      title: (row.title || "新しいスレッド").replace(/\s+/g, " ").slice(0, 80),
+    }));
+  }
+  activateChat(id) {
+    if (!this.chats().some((row) => row.id === id)) return false;
+    this.chatId = id;
+    this.meta("active_chat:" + this.id, id);
+    return true;
+  }
   nativeThread(id = this.chatId, value) {
     return this.meta("thread:" + id, value);
   }

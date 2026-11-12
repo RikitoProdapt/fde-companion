@@ -49,17 +49,7 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
       const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
       if (payload.request.type === "summary_translation")
         return JSON.stringify({
-          summary: {
-            topic: "APIの冪等性",
-            points: [
-              {
-                title: "冪等な更新",
-                details: ["同じ操作を繰り返しても結果が変わらない。"],
-                example: "名前をAliceに更新する操作。",
-              },
-            ],
-            terms: [{ term: "idempotent", meaning: "冪等な" }],
-          },
+          summary: '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。',
           translations: payload.request.translationTargets.map((c) => ({
             id: c.id,
             translation: "日本語訳です。",
@@ -130,8 +120,8 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
   assert.equal(ai.prompts.length, 1);
   assert.equal(app.state().pendingWords, 0);
   assert.equal(app.state().captions[0].translation, "日本語訳です。");
-  assert.equal(JSON.parse(app.state().summary).topic, "APIの冪等性");
-  assert.equal(JSON.parse(app.state().summary).points[0].title, "冪等な更新");
+  assert.match(app.state().summary,/^### 冪等な更新/m);
+  assert.match(app.state().summary,/^- 同じ操作/m);
   await app.understand();
   assert.equal(ai.prompts.length, 1);
   captionText += " " + Array(299).fill("new").join(" ");
@@ -154,6 +144,7 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
   );
   assert.equal(ai.threads[0], ai.threads[2]);
   const previousThread = app.store.nativeThread();
+  const previousChat = app.store.chatId;
   await post("chat/new", {});
   assert.equal(app.store.messages().length, 0);
   await post("chat", { text: "講義は何の話？" });
@@ -166,5 +157,20 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
   );
   assert.equal(lastPayload.previousConversation.length, 0);
   assert.match(lastPayload.lecture.captions[0].text, /An idempotent API/);
+  const history = await (
+    await fetch("http://127.0.0.1:44318/api/chats", {
+      headers: { "X-Local-Token": app.token },
+    })
+  ).json();
+  assert.ok(history.chats.some((chat) => chat.id === previousChat));
+  await post("chats/select", { id: previousChat });
+  assert.equal(app.store.nativeThread(), previousThread);
+  assert.equal(app.store.messages().filter((m) => m.role === "user").length, 2);
+  assert.equal(app.state().captionCount, 1);
+  await post("capture", { enabled: false });
+  const manual = await post("summary", {});
+  assert.equal(manual.status, 202);
+  await wait(() => app.state().pendingWords === 0 && !app.state().busy);
+  assert.equal(ai.threads.at(-1), previousThread);
   ws.close();
 });

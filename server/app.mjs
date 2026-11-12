@@ -16,37 +16,8 @@ const ANALYSIS_SCHEMA = {
   required: ["summary", "translations"],
   properties: {
     summary: {
-      type: "object",
-      additionalProperties: false,
-      required: ["topic", "points", "terms"],
-      properties: {
-        topic: { type: "string" },
-        points: {
-          type: "array",
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["title", "details", "example"],
-            properties: {
-              title: { type: "string" },
-              details: { type: "array", items: { type: "string" } },
-              example: { type: "string" },
-            },
-          },
-        },
-        terms: {
-          type: "array",
-          items: {
-            type: "object",
-            additionalProperties: false,
-            required: ["term", "meaning"],
-            properties: {
-              term: { type: "string" },
-              meaning: { type: "string" },
-            },
-          },
-        },
-      },
+      type: "string",
+      description: "具体的な論点名の見出しと箇条書きで整理した完成済みMarkdown",
     },
     translations: {
       type: "array",
@@ -211,12 +182,17 @@ export async function createApp({
     if (newFrame) store.meta("frame:" + chatId, frame.id);
     return result;
   }
-  async function understand() {
-    if (!capture || busy || pendingQuestions || Date.now() < autoErrorUntil)
+  async function understand({ force = false } = {}) {
+    if (
+      (!capture && !force) ||
+      busy ||
+      pendingQuestions ||
+      (!force && Date.now() < autoErrorUntil)
+    )
       return;
     const watermark = Date.now();
     const unprocessed = store.pendingSummary();
-    if (unprocessed.words < 300) return;
+    if (!force && unprocessed.words < 300) return;
     const pending = [];
     let words = 0;
     for (const row of unprocessed.captions) {
@@ -234,7 +210,7 @@ export async function createApp({
         {
           type: "summary_translation",
           instruction:
-            "このスレッドで読んだ講義原文をもとに現在までの要約を更新してください。summaryはtopic（現在のテーマを短く一文）、points（最大5項目。それぞれtitleは20字程度の具体的な見出し、detailsは各70字以内の箇条書き最大3つ、exampleは講義に登場した具体例だけを100字以内。例がなければ空文字）、terms（重要用語と講義での意味を最大4件）の固定構造で日本語800字以内。概念・手順・条件を分けて短く整理し、長い一段落や推測の例を作らないでください。translationTargetsの全字幕を発言ごとに省略せず自然な日本語へ翻訳してください。translationsには全idを一度ずつ入れ、指定のJSONだけ返してください。",
+            "このスレッドで読んだ講義原文をもとに現在までの要約を更新してください。summaryにはそのまま画面に表示できる完成済みMarkdownを入れてください。講義の具体的な論点名を###見出しにし、各見出しの下を短い-箇条書きで整理してください。見出しは最大5個、各見出しの箇条書きは最大3個、全体は日本語800字以内。概念・手順・注意点を内容に応じて分けてください。講義にある例だけを使い、用語は関連する箇条書き内で説明してください。抽象的な『テーマ』『要点』だけの見出し、空の見出し、空の箇条書き、番号だけの行、ダッシュの穴埋め、長い一段落は出さないでください。translationTargetsの全字幕を発言ごとに省略せず自然な日本語へ翻訳してください。translationsには全idを一度ずつ入れ、指定のJSONだけ返してください。",
           translationTargets: pending.map((c) => ({ id: c.id, text: c.text })),
         },
         { signal: abort.signal, outputSchema: ANALYSIS_SCHEMA },
@@ -242,21 +218,9 @@ export async function createApp({
       if (epoch !== generation || abort.signal.aborted) return;
       const data = JSON.parse(result);
       if (
-        !data.summary ||
-        typeof data.summary.topic !== "string" ||
-        !Array.isArray(data.summary.points) ||
-        !data.summary.points.every(
-          (p) =>
-            p &&
-            typeof p.title === "string" &&
-            Array.isArray(p.details) &&
-            p.details.every((d) => typeof d === "string") &&
-            typeof p.example === "string",
-        ) ||
-        !Array.isArray(data.summary.terms) ||
-        !data.summary.terms.every(
-          (t) => typeof t.term === "string" && typeof t.meaning === "string",
-        ) ||
+        typeof data.summary !== "string" ||
+        !/^#{2,3}[ \t]+\S+/m.test(data.summary) ||
+        !/^[ \t]*[-*][ \t]+\S+/m.test(data.summary) ||
         !Array.isArray(data.translations) ||
         data.translations.length !== pending.length ||
         new Set(data.translations.map((t) => t.id)).size !== pending.length ||
@@ -270,12 +234,7 @@ export async function createApp({
         )
       )
         throw new Error("要約・翻訳の応答形式を確認できませんでした。");
-      store.setSummary(
-        JSON.stringify(data.summary),
-        watermark - 1,
-        pending,
-        data.translations,
-      );
+      store.setSummary(data.summary, watermark - 1, pending, data.translations);
       lastAuto = Date.now();
       autoError = null;
     } catch (e) {
@@ -376,6 +335,16 @@ export async function createApp({
       res.status(503).json({ error: e.message });
     }
   });
+  app.post("/api/summary", (_req, res) => {
+    if (busy || pendingQuestions)
+      return res
+        .status(409)
+        .json({ error: "AI処理が終わってから作成してください。" });
+    if (!store.captions(1).length)
+      return res.status(409).json({ error: "要約する字幕がありません。" });
+    enqueue(() => understand({ force: true }));
+    res.status(202).json({ ok: true });
+  });
   app.post("/api/chat", (req, res) => {
     const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
     if (!text || text.length > 6000)
@@ -452,9 +421,33 @@ export async function createApp({
     });
     res.status(202).json({ message: user });
   });
+  function stopCurrentAnswer() {
+    if (busy !== "answer") return;
+    const message = store.messages().findLast((m) => m.role === "assistant");
+    if (message)
+      store.updateMessage(
+        message.id,
+        (message.text ? message.text + "\n\n" : "") + "（停止）",
+      );
+    currentAbort?.abort();
+  }
+  app.get("/api/chats", (_req, res) => res.json({ chats: store.chats() }));
+  app.post("/api/chats/select", (req, res) => {
+    const id = req.body.id;
+    if (typeof id !== "string" || !store.chats().some((row) => row.id === id))
+      return res.status(404).json({ error: "スレッドが見つかりません。" });
+    if (id !== store.chatId) {
+      chatGeneration++;
+      stopCurrentAnswer();
+      store.activateChat(id);
+      notify("reset", { messages: store.messages() });
+      update();
+    }
+    res.json({ messages: store.messages() });
+  });
   app.post("/api/chat/new", (_req, res) => {
     chatGeneration++;
-    if (busy === "answer") currentAbort?.abort();
+    stopCurrentAnswer();
     store.newChat();
     notify("reset", { messages: [] });
     update();
@@ -490,6 +483,11 @@ export async function createApp({
       )
       .run(store.id, store.id);
   });
+  app.use("/api", (_req, res) =>
+    res
+      .status(404)
+      .json({ error: "APIが見つかりません。アプリを再読み込みしてください。" }),
+  );
   http.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url, "http://127.0.0.1");
     if (
