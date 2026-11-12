@@ -753,7 +753,7 @@ function App() {
             </button>
           </div>
         )}
-        <div className="composer-wrap">
+        <div className="composer-wrap" hidden={tab === "subtitles"}>
           <div className="quick-send" role="group" aria-label="クイック送信">
             {QUICK_QUESTIONS.map((question) => (
               <button
