@@ -813,6 +813,10 @@ function App() {
             <Icon name="notes" size={17} />
             <h2>要約</h2>
           </div>
+          <div className="summary-update-meta">
+            <span className="summary-updated-at">{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
+            <span className="summary-word-count">{Math.min(state?.pendingWords || 0, 300)} / 300 語</span>
+          </div>
           <button
             className="summary-create"
             title="今何の話をしているか更新"
@@ -823,10 +827,6 @@ function App() {
           >
             <Icon name="refresh" size={16} />
           </button>
-          <div className="summary-update-meta">
-            <span className="summary-updated-at">{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
-            <span className="summary-word-count">{Math.min(state?.pendingWords || 0, 300)} / 300 語</span>
-          </div>
           <div
             className="word-progress"
             role="progressbar"
