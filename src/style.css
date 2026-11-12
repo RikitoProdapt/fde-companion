@@ -262,6 +262,9 @@ summary {
   scrollbar-color: #ffffff13 transparent;
   padding: 0 36px;
 }
+.conversation[data-view="subtitles"] {
+  overflow-anchor: none;
+}
 .welcome {
   min-height: 100%;
   max-width: 620px;

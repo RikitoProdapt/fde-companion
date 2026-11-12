@@ -13,6 +13,22 @@ type Message = {
   at: number;
   context?: string | null;
 };
+type ScrollPosition = {
+  top: number;
+  follow: boolean;
+  anchor: { id: string; offset: number } | null;
+};
+
+function visibleCaptionAnchor(el: HTMLDivElement): ScrollPosition["anchor"] {
+  const top = el.getBoundingClientRect().top;
+  const cutoff = top + (el.querySelector<HTMLElement>(".subtitle-labels")?.offsetHeight || 0);
+  for (const row of el.querySelectorAll<HTMLElement>(".subtitle-pair")) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom > cutoff && row.dataset.captionId)
+      return { id: row.dataset.captionId, offset: rect.top - top };
+  }
+  return null;
+}
 type AppState = {
   capture: boolean;
   screen: boolean;
@@ -110,9 +126,9 @@ function App() {
     inFlight = useRef(false),
     textarea = useRef<HTMLTextAreaElement | null>(null);
   const scrollBox = useRef<HTMLDivElement | null>(null);
-  const scrollState = useRef({
-    chat: { top: 0, follow: true },
-    subtitles: { top: 0, follow: true },
+  const scrollState = useRef<Record<"chat" | "subtitles", ScrollPosition>>({
+    chat: { top: 0, follow: true, anchor: null },
+    subtitles: { top: 0, follow: true, anchor: null },
   });
 
   const api = useCallback(async (path: string, body?: unknown) => {
@@ -210,15 +226,22 @@ function App() {
       clearInterval(clock);
     };
   }, [api]);
-  const lastMessage = messages.at(-1), lastCaption = state?.captions.at(-1);
+  const lastMessage = messages.at(-1);
   const scrollContent = tab === "chat"
     ? `${lastMessage?.id}:${lastMessage?.text}`
-    : `${lastCaption?.id}:${lastCaption?.text}:${lastCaption?.translation}`;
+    : JSON.stringify(state?.captions.map((caption) => [caption.id, caption.text, caption.translation]));
   useLayoutEffect(() => {
     const el = scrollBox.current;
     if (!el) return;
     const saved = scrollState.current[tab];
-    el.scrollTop = saved.follow ? el.scrollHeight : saved.top;
+    if (saved.follow) el.scrollTop = el.scrollHeight;
+    else if (tab === "subtitles" && saved.anchor) {
+      const row = el.querySelector<HTMLElement>(`[data-caption-id="${saved.anchor.id}"]`);
+      if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor.offset;
+      else el.scrollTop = 0;
+    } else el.scrollTop = saved.top;
+    saved.top = el.scrollTop;
+    if (tab === "subtitles") saved.anchor = visibleCaptionAnchor(el);
   }, [tab, scrollContent]);
   useEffect(() => {
     const el = textarea.current;
@@ -621,12 +644,15 @@ function App() {
       <section className="chat-pane glass">
         <main
           className="conversation"
+          data-view={tab}
           ref={scrollBox}
           onScroll={() => {
             const el = scrollBox.current!;
+            if (el.scrollTop === scrollState.current[tab].top) return;
             scrollState.current[tab] = {
               top: el.scrollTop,
-              follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 24,
+              follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 2,
+              anchor: tab === "subtitles" ? visibleCaptionAnchor(el) : null,
             };
           }}
         >
@@ -651,7 +677,7 @@ function App() {
                 </div>
               )}
               {state?.captions.map((c) => (
-                <article className="subtitle-pair" key={c.id}>
+                <article className="subtitle-pair" key={c.id} data-caption-id={c.id}>
                   <div lang="en">
                     <p>
                       <time className="caption-time">{time(c.at)}</time>
