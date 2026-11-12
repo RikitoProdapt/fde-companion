@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -107,10 +107,12 @@ function App() {
   const previous = useRef<Uint8ClampedArray | null>(null),
     interval = useRef<ReturnType<typeof setInterval> | null>(null),
     inFlight = useRef(false),
-    end = useRef<HTMLDivElement | null>(null),
     textarea = useRef<HTMLTextAreaElement | null>(null);
-  const scrollBox = useRef<HTMLDivElement | null>(null),
-    nearBottom = useRef(true);
+  const scrollBox = useRef<HTMLDivElement | null>(null);
+  const scrollState = useRef({
+    chat: { top: 0, follow: true },
+    subtitles: { top: 0, follow: true },
+  });
 
   const api = useCallback(async (path: string, body?: unknown) => {
     const res = await fetch("/api/" + path, {
@@ -207,15 +209,16 @@ function App() {
       clearInterval(clock);
     };
   }, [api]);
-  useEffect(() => {
-    if (nearBottom.current)
-      end.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [
-    messages,
-    tab,
-    state?.captions.at(-1)?.text,
-    state?.captions.at(-1)?.translation,
-  ]);
+  const lastMessage = messages.at(-1), lastCaption = state?.captions.at(-1);
+  const scrollContent = tab === "chat"
+    ? `${lastMessage?.id}:${lastMessage?.text}`
+    : `${lastCaption?.id}:${lastCaption?.text}:${lastCaption?.translation}`;
+  useLayoutEffect(() => {
+    const el = scrollBox.current;
+    if (!el) return;
+    const saved = scrollState.current[tab];
+    el.scrollTop = saved.follow ? el.scrollHeight : saved.top;
+  }, [tab, scrollContent]);
   useEffect(() => {
     const el = textarea.current;
     if (el) {
@@ -352,7 +355,7 @@ function App() {
     if (!text || sending) return;
     setSending(true);
     setError("");
-    nearBottom.current = true;
+    scrollState.current.chat.follow = true;
     try {
       await api("chat", { text });
       setInput("");
@@ -405,7 +408,7 @@ function App() {
   }
   async function selectThread(id: string) {
     try {
-      nearBottom.current = true;
+      scrollState.current.chat.follow = true;
       const data = await api("chats/select", { id });
       setMessages(data.messages);
       setTab("chat");
@@ -620,8 +623,10 @@ function App() {
           ref={scrollBox}
           onScroll={() => {
             const el = scrollBox.current!;
-            nearBottom.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+            scrollState.current[tab] = {
+              top: el.scrollTop,
+              follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 24,
+            };
           }}
         >
           {tab === "subtitles" ? (
@@ -699,7 +704,6 @@ function App() {
               </div>
             </>
           )}
-          <div ref={end} />
         </main>
         {(error || state?.ai.error || state?.translationError || state?.translator.error) && (
           <div className="error" role="alert">
