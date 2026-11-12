@@ -2,7 +2,7 @@
   color-scheme: dark;
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Yu Gothic UI", sans-serif;
-  color: #e9eef8;
+  color: #f8f8f8;
   background: #080c12;
   --canvas: #080c12;
   --panel: #222c38;
@@ -111,7 +111,7 @@ summary {
   gap: 9px;
   font-size: 14px;
   font-weight: 600;
-  color: #d6d9e4;
+  color: #e4e4e4;
   letter-spacing: -0.3px;
   white-space: nowrap;
 }
@@ -130,14 +130,14 @@ summary {
 }
 .tabs button {
   font-size: 12px;
-  color: #9caec9;
+  color: #c9c9c9;
   padding: 7px 11px;
   border: 1px solid transparent;
   border-radius: 8px;
   white-space: nowrap;
 }
 .tabs button[aria-pressed="true"] {
-  color: #dcecff;
+  color: #ffffff;
   border-color: #86b9ff45;
   background: linear-gradient(#5c9bff35, #3975d21c);
   box-shadow:
@@ -173,7 +173,7 @@ summary {
   border: 1px solid #ffffff12;
   border-radius: 8px;
   background: #ffffff05;
-  color: #d2def0;
+  color: #f0f0f0;
 }
 .capture-toggle.running {
   color: #9cf2cb;
@@ -186,10 +186,10 @@ summary {
   flex-shrink: 0;
   padding: 0;
   border-radius: 8px;
-  color: #a2b9db;
+  color: #dbdbdb;
 }
 .icon-button:hover:not(:disabled) {
-  color: #e8f2ff;
+  color: #ffffff;
   background: #7cabff20;
 }
 .icon-button[aria-label="画面を取得"] {
@@ -205,7 +205,7 @@ summary {
   gap: 12px;
   align-items: center;
   font-size: 11px;
-  color: #818a9d;
+  color: #a0a0a0;
   padding: 8px 23px;
   border-bottom: 1px solid #ffffff06;
 }
@@ -213,7 +213,7 @@ summary {
   min-width: 0;
   max-width: 80%;
   background: #161b24;
-  color: #aab2c2;
+  color: #c2c2c2;
   font-size: 11px;
   border: 1px solid #ffffff12;
   border-radius: 6px;
@@ -230,7 +230,7 @@ summary {
 }
 .setup {
   padding: 13px 25px;
-  color: #8c95a8;
+  color: #a8a8a8;
   font-size: 11px;
   border-bottom: 1px solid #ffffff08;
   line-height: 1.9;
@@ -267,7 +267,7 @@ summary {
   width: 72px;
   display: grid;
   place-items: center;
-  color: #c9c8db;
+  color: #dbdbdb;
   border-radius: 23px;
   background: linear-gradient(140deg, #ffffff10, #ffffff02);
   border: 1px solid #ffffff10;
@@ -288,7 +288,7 @@ summary {
 .eyebrow {
   font-size: 9px;
   letter-spacing: 2.4px;
-  color: #72788c;
+  color: #a0a0a0;
   font-weight: 500;
 }
 .welcome h1 {
@@ -296,12 +296,12 @@ summary {
   line-height: 1.6;
   font-weight: 500;
   letter-spacing: 0.6px;
-  color: #e5e6ef;
+  color: #efefef;
   margin: 21px 0 12px;
 }
 .welcome > p {
   font-size: 13px;
-  color: #788195;
+  color: #a0a0a0;
   line-height: 2.1;
   margin: 0;
 }
@@ -314,7 +314,7 @@ summary {
 }
 .welcome-examples span {
   font-size: 10px;
-  color: #8790a1;
+  color: #a1a1a1;
   padding: 8px 11px;
   border: 1px solid #ffffff0a;
   background: #ffffff02;
@@ -338,7 +338,7 @@ summary {
   border-radius: 9px;
   display: grid;
   place-items: center;
-  color: #9dcbff;
+  color: #ffffff;
   background: linear-gradient(135deg, #488efc2a, #569cff0c);
   border: 1px solid #81b7ff30;
   flex-shrink: 0;
@@ -352,24 +352,24 @@ summary {
   align-items: center;
   gap: 12px;
   font-size: 10px;
-  color: #a9bad2;
+  color: #d2d2d2;
   line-height: 1.5;
   margin: 7px 0 13px;
 }
 .message time {
-  color: #8295b2;
+  color: #b2b2b2;
   font-size: 9px;
 }
 .message .markdown {
   font-size: 14px;
-  color: #e0e8f5;
+  color: #f5f5f5;
 }
 .markdown p {
   margin: 0 0 15px;
   line-height: 1.95;
 }
 .markdown strong {
-  color: #e7eaf1;
+  color: #f1f1f1;
   font-weight: 600;
 }
 .markdown ul,
@@ -384,7 +384,7 @@ summary {
 .markdown h3 {
   font-size: 15px;
   font-weight: 600;
-  color: #dbe0eb;
+  color: #ebebeb;
   margin: 22px 0 12px;
   line-height: 1.8;
 }
@@ -409,21 +409,21 @@ summary {
   padding: 17px;
 }
 .markdown pre code {
-  color: #f1f5f9;
+  color: #f9f9f9;
   padding: 0;
   border: 0;
   background: none;
   line-height: 1.8;
 }
 .markdown a {
-  color: #bab5e9;
+  color: #ffd28b;
   text-underline-offset: 3px;
 }
 .markdown blockquote {
   border-left: 2px solid #9590bf55;
   padding-left: 16px;
   margin-left: 0;
-  color: #9da7ba;
+  color: #bababa;
 }
 .message.user {
   justify-content: flex-end;
@@ -442,11 +442,11 @@ summary {
 }
 .message.user .message-content > small {
   font-size: 9px;
-  color: #9c9dbb;
+  color: #bbbbbb;
   margin: 0 0 8px;
 }
 .message.user .markdown {
-  color: #e0e9ff;
+  color: #ffffff;
 }
 .message.user .markdown p:last-child {
   margin-bottom: 0;
@@ -456,7 +456,7 @@ summary {
   gap: 5px;
   align-items: center;
   font-size: 11px;
-  color: #747e94 !important;
+  color: #a0a0a0 !important;
   min-height: 30px;
 }
 .thinking > span {
@@ -505,13 +505,13 @@ summary {
   background: none;
   border: 0;
   outline: 0;
-  color: #e0e4ef;
+  color: #efefef;
   font-size: 14px;
   line-height: 1.9;
   padding: 0;
 }
 .composer textarea::placeholder {
-  color: #c3cede;
+  color: #dedede;
 }
 .composer-bottom {
   display: flex;
@@ -524,7 +524,7 @@ summary {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #636f85;
+  color: #a0a0a0;
   font-size: 10px;
 }
 .composer-bottom > div {
@@ -537,7 +537,7 @@ summary {
   height: 31px;
   border-radius: 9px;
   background: linear-gradient(145deg, #9acbff, #75a4f2);
-  color: #0d2445;
+  color: #454545;
   box-shadow:
     inset 0 1px 0 #ffffff66,
     0 2px 7px #00000015;
@@ -547,14 +547,14 @@ summary {
 }
 .send-button:disabled {
   background: #508bdd20;
-  color: #829fc5;
+  color: #c5c5c5;
   box-shadow: inset 0 1px 0 #ffffff05;
   opacity: 1;
 }
 .cancel-answer {
   width: 28px;
   height: 28px;
-  color: #8f98ae;
+  color: #aeaeae;
   border: 1px solid #ffffff0d;
   border-radius: 7px;
 }
@@ -564,7 +564,7 @@ summary {
   gap: 10px;
   margin-top: 10px;
   font-size: 9px;
-  color: #4e5a70;
+  color: #a0a0a0;
   padding: 0 3px;
 }
 .error {
@@ -639,14 +639,14 @@ summary {
 .summary-toolbar h2 {
   font-size: 14px;
   font-weight: 600;
-  color: #e5d8ff;
+  color: #ffffff;
   margin: 0;
   white-space: nowrap;
 }
 .summary-create {
   font-size: 11px;
   gap: 6px;
-  color: #dec8ff;
+  color: #ffffff;
   background: #ba91ff18;
   border: 1px solid #ba91ff45;
   border-radius: 7px;
@@ -657,14 +657,14 @@ summary {
 }
 .summary-toolbar > span {
   font-size: 9px;
-  color: #64687f;
+  color: #a0a0a0;
   white-space: nowrap;
   border: 1px solid #ffffff08;
   border-radius: 5px;
   padding: 3px 5px;
 }
 .summary-toolbar > .summary-working {
-  color: #d3b7ff;
+  color: #ffffff;
   border-color: #ba90ff45;
   background: #a375ef1a;
 }
@@ -678,17 +678,17 @@ summary {
 }
 .summary-markdown {
   font-size: 13px;
-  color: #9ba4b8;
+  color: #b8b8b8;
   line-height: 1.95;
 }
 .summary-markdown h1,
 .summary-markdown h2,
 .summary-markdown h3 {
   font-size: 13px;
-  color: #d1d4e2;
+  color: #e2e2e2;
 }
 .summary-markdown strong {
-  color: #c4c9d9;
+  color: #d9d9d9;
   font-weight: 500;
 }
 .summary-markdown p {
@@ -704,20 +704,20 @@ summary {
   border-radius: 14px;
   display: grid;
   place-items: center;
-  color: #8b86a8;
+  color: #a8a8a8;
   background: linear-gradient(140deg, #ffffff08, #ffffff02);
   border: 1px solid #ffffff09;
   margin-bottom: 24px;
 }
 .summary-empty h3 {
   font-size: 14px;
-  color: #a3a8ba;
+  color: #bababa;
   font-weight: 500;
   margin: 0 0 14px;
 }
 .summary-empty p {
   font-size: 11px;
-  color: #606b82;
+  color: #a0a0a0;
   line-height: 2.1;
 }
 .summary-error {
@@ -738,16 +738,16 @@ summary {
   justify-content: space-between;
   gap: 10px;
   font-size: 10px;
-  color: #a3b2ca;
+  color: #cacaca;
 }
 .summary-footer > div:first-child > span:last-child {
-  color: #d8c7fa;
+  color: #fafafa;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 .summary-footer small {
   font-size: 9px;
-  color: #99a6bd;
+  color: #bdbdbd;
 }
 .word-progress {
   height: 3px;
@@ -767,16 +767,16 @@ summary {
   align-items: center;
   gap: 7px;
   font-size: 9px;
-  color: #9faec8;
+  color: #c8c8c8;
   margin-top: 20px;
 }
 .lecture-status > span:last-child {
   margin-left: auto;
-  color: #a4b5d1;
+  color: #d1d1d1;
 }
 .summary-footer > p {
   font-size: 8px;
-  color: #424e65;
+  color: #a0a0a0;
   line-height: 1.8;
   margin: 13px 0 0;
 }
@@ -789,11 +789,11 @@ summary {
 }
 .transcript-heading > span {
   font-size: 13px;
-  color: #abb3c6;
+  color: #c6c6c6;
 }
 .transcript-heading small {
   font-size: 9px;
-  color: #59677f;
+  color: #a0a0a0;
 }
 .subtitle-labels,
 .subtitle-pair {
@@ -808,7 +808,7 @@ summary {
   background: var(--panel);
   font-size: 11px;
   letter-spacing: 1.4px;
-  color: #85d5e9;
+  color: #e9e9e9;
   padding: 10px 0;
   border-bottom: 1px solid #ffffff08;
 }
@@ -828,7 +828,7 @@ summary {
 }
 .caption-time {
   font-size: 10px;
-  color: #94acc9;
+  color: #c9c9c9;
   font-variant-numeric: tabular-nums;
   margin-right: 9px;
   white-space: nowrap;
@@ -872,29 +872,29 @@ summary {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
-  color: #dae5f7;
+  color: #f7f7f7;
 }
 .thread-list time {
   font-size: 10px;
-  color: #98adca;
+  color: #cacaca;
 }
 .thread-selected {
   position: absolute;
   right: 11px;
   top: 15px;
   font-size: 8px;
-  color: #8ebfff;
+  color: #ffffff;
 }
 .subtitle-pair > div:first-child {
-  color: #b5c9df;
+  color: #dfdfdf;
 }
 .subtitle-pair > div:last-child {
-  color: #e4dcf4;
+  color: #f4f4f4;
   padding-top: 0;
 }
 .translation-pending {
   font-size: 11px;
-  color: #8191aa !important;
+  color: #aaaaaa !important;
 }
 .empty-transcript {
   display: flex;
@@ -903,11 +903,11 @@ summary {
   flex-direction: column;
   gap: 20px;
   min-height: 250px;
-  color: #46526b;
+  color: #a0a0a0;
 }
 .empty-transcript > p {
   font-size: 12px;
-  color: #65718a;
+  color: #a0a0a0;
 }
 @keyframes pulse {
   50% {
@@ -920,13 +920,13 @@ summary {
   align-items: center;
 }
 .summary-pending {
-  color: #94a6c2;
+  color: #c2c2c2;
   font-size: 12px;
   margin: 0;
 }
 .fixed-summary {
   font-size: 13px;
-  color: #cbd5e6;
+  color: #e6e6e6;
   line-height: 1.9;
 }
 .fixed-summary section + section {
@@ -942,7 +942,7 @@ summary {
   margin: 0 0 13px;
 }
 .fixed-summary .summary-topic {
-  color: #f0eaff;
+  color: #ffffff;
   font-size: 15px;
   font-weight: 500;
   line-height: 1.85;
@@ -957,7 +957,7 @@ summary {
   margin: 0 0 13px;
 }
 .fixed-summary li::marker {
-  color: #b89bea;
+  color: #eaeaea;
 }
 .fixed-summary li p {
   margin: 0;
@@ -970,13 +970,13 @@ summary {
 }
 .fixed-summary dt {
   font-size: 12px;
-  color: #93d8ed;
+  color: #ededed;
   font-weight: 600;
   line-height: 1.7;
 }
 .fixed-summary dd {
   margin: 4px 0 0;
-  color: #bac8df;
+  color: #dfdfdf;
   font-size: 12px;
   line-height: 1.85;
 }
@@ -1003,12 +1003,12 @@ summary {
 }
 .table-scroll th {
   font-weight: 600;
-  color: #c8e2ff;
+  color: #ffffff;
   background: #528dd52b;
   white-space: nowrap;
 }
 .table-scroll td {
-  color: #d4e2f5;
+  color: #f5f5f5;
   min-width: 105px;
 }
 .table-scroll td + td,
@@ -1061,7 +1061,7 @@ summary {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #aebcff;
+  color: #ffffff;
   min-width: 0;
   max-width: 260px;
 }
@@ -1074,7 +1074,7 @@ summary {
   background: #132138;
   border: 1px solid #7996c540;
   border-radius: 6px;
-  color: #c6d8f3;
+  color: #f3f3f3;
   font-size: 11px;
   padding: 5px 7px;
 }
@@ -1083,14 +1083,14 @@ summary {
   align-items: center;
   gap: 6px;
   font-size: 11px;
-  color: #a7b8d2;
+  color: #d2d2d2;
   white-space: nowrap;
 }
 .global-status.connected {
   color: #9fe4c7;
 }
 .global-status.ai-connected {
-  color: #a3ccff;
+  color: #ffffff;
 }
 .global-status.warning {
   color: #d8bd8b;
@@ -1103,7 +1103,7 @@ summary {
   cursor: pointer;
   display: flex;
   padding: 5px;
-  color: #aebfda;
+  color: #dadada;
 }
 .global-setup summary::-webkit-details-marker {
   display: none;
@@ -1151,7 +1151,7 @@ summary {
 }
 .message.assistant .message-content > small {
   margin-top: 0;
-  color: #b9cde7;
+  color: #e7e7e7;
 }
 .message.user .message-content {
   background: linear-gradient(135deg, #ffffff05, transparent), var(--question);
@@ -1160,10 +1160,10 @@ summary {
   box-shadow: 0 4px 14px #00000018;
 }
 .message.user .message-content > small {
-  color: #b9e9ed;
+  color: #ededed;
 }
 .message.user .markdown {
-  color: #f0f5ff;
+  color: #ffffff;
 }
 .fixed-summary section + section {
   margin-top: 18px;
@@ -1209,13 +1209,13 @@ summary {
   top: 14px;
   font-size: 10px;
   font-weight: 600;
-  color: #c3a8f4;
+  color: #f4f4f4;
 }
 .summary-card h4 {
   margin: 0 0 9px;
   font-size: 13px;
   line-height: 1.65;
-  color: #eee6ff;
+  color: #ffffff;
   font-weight: 600;
 }
 .fixed-summary .summary-card ul {
@@ -1236,7 +1236,7 @@ summary {
   padding-top: 9px;
   border-top: 1px dashed #8cacc630;
   font-size: 11px;
-  color: #a8d6df;
+  color: #dfdfdf;
   line-height: 1.85;
 }
 .point-example > span {
