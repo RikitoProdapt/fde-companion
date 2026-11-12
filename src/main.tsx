@@ -40,6 +40,8 @@ type AppState = {
   summary: string;
   summaryAt: number | null;
   autoError: string | null;
+  translationError: string | null;
+  translator: { error: string | null };
   ocrError: string | null;
   sessionId: string;
   ai: {
@@ -699,9 +701,9 @@ function App() {
           )}
           <div ref={end} />
         </main>
-        {(error || state?.ai.error) && (
+        {(error || state?.ai.error || state?.translationError || state?.translator.error) && (
           <div className="error" role="alert">
-            {error || state?.ai.error}
+            {error || state?.ai.error || state?.translationError || state?.translator.error}
             <button
               className="icon-button"
               onClick={() => setError("")}

@@ -17,6 +17,8 @@ export class Store {
       CREATE TABLE IF NOT EXISTS frames(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, hash TEXT, image TEXT, ocr TEXT, at INTEGER, updated INTEGER);
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS caption_analysis(caption_id INTEGER PRIMARY KEY REFERENCES captions(id) ON DELETE CASCADE,source TEXT NOT NULL,words INTEGER NOT NULL,translation TEXT);
+      CREATE TABLE IF NOT EXISTS caption_translations(caption_id INTEGER PRIMARY KEY REFERENCES captions(id) ON DELETE CASCADE,source TEXT NOT NULL,translation TEXT NOT NULL);
+      INSERT OR IGNORE INTO caption_translations SELECT caption_id,source,translation FROM caption_analysis WHERE translation IS NOT NULL;
       CREATE TABLE IF NOT EXISTS thread_captions(chat TEXT,caption_id INTEGER REFERENCES captions(id) ON DELETE CASCADE,source TEXT,PRIMARY KEY(chat,caption_id));
     `);
     if (!hasAnalysis) {
@@ -168,7 +170,7 @@ export class Store {
   translatedCaptions(limit = 150) {
     return this.db
       .prepare(
-        "SELECT c.id,c.text,c.speaker,c.at,CASE WHEN a.source=c.text THEN a.translation ELSE NULL END AS translation FROM captions c LEFT JOIN caption_analysis a ON a.caption_id=c.id WHERE c.session=? ORDER BY c.id DESC LIMIT ?",
+        "SELECT c.id,c.text,c.speaker,c.at,CASE WHEN a.source=c.text THEN a.translation ELSE NULL END AS translation FROM captions c LEFT JOIN caption_translations a ON a.caption_id=c.id WHERE c.session=? ORDER BY c.id DESC LIMIT ?",
       )
       .all(this.id, limit)
       .reverse();
@@ -238,7 +240,14 @@ export class Store {
       .prepare("UPDATE messages SET text=? WHERE id=? AND session=?")
       .run(text, id, this.id);
   }
-  setSummary(text, cursor, captions = [], translations = []) {
+  saveTranslations(captions, translations) {
+    const save = this.db.prepare("INSERT OR REPLACE INTO caption_translations VALUES(?,?,?)");
+    for (const row of captions) {
+      const translated = translations.find((t) => t.id === row.id);
+      if (translated) save.run(row.id, row.text, translated.translation);
+    }
+  }
+  setSummary(text, cursor, captions = []) {
     this.db.exec("BEGIN");
     try {
       this.db
@@ -252,7 +261,7 @@ export class Store {
           row.id,
           row.text,
           wordCount(row.text),
-          translations.find((t) => t.id === row.id)?.translation || null,
+          null,
         );
       this.db.exec("COMMIT");
     } catch (error) {

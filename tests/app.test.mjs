@@ -21,9 +21,12 @@ test("字幕の途中修正と重複を整理する", () => {
     assert.equal(store.captions().length, 1);
     assert.match(store.context().recent, /idempotent/);
     const rows = store.captions();
-    store.setSummary("memo", Date.now(), rows, [
+    store.saveTranslations(rows, [
       { id: rows[0].id, translation: "訳" },
     ]);
+    assert.equal(store.pendingSummary().words, 4);
+    store.setSummary("memo", Date.now(), rows);
+    assert.equal(store.translatedCaptions()[0].translation, "訳");
     store.caption({ key: "1", text: "An API is reliable." });
     assert.equal(store.pendingSummary().words, 0);
     store.caption({ key: "1", text: "An API is reliable. Retry safely." });
@@ -33,7 +36,7 @@ test("字幕の途中修正と重複を整理する", () => {
   }
 });
 
-test("300語で要約・翻訳し、質問は同じスレッドで継続、新スレッドは原文だけ引き継ぐ", async (t) => {
+test("字幕は即翻訳、300語で要約、質問は同じスレッドで継続する", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "fde-test-"));
   class Ai extends EventEmitter {
     status = { ready: true, auth: "chatgpt", model: "test" };
@@ -47,24 +50,24 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
       this.threads.push(thread);
       options.onThread?.(thread);
       const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
-      if (payload.request.type === "summary_translation")
+      if (payload.captions)
+        return JSON.stringify({ translations: payload.captions.map((c) => ({ id: c.id, translation: "日本語訳です。" })) });
+      if (payload.request.type === "summary")
         return JSON.stringify({
           summary: '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。',
-          translations: payload.request.translationTargets.map((c) => ({
-            id: c.id,
-            translation: "日本語訳です。",
-          })),
         });
       return "冪等性の説明です。";
     }
     close() {}
   }
   const ai = new Ai();
+  const translator = new Ai();
   const app = await createApp({
     root: fileURLToPath(new URL("../", import.meta.url)),
     dataDir: dir,
     port: 44318,
     ai,
+    translator,
     ocr: { close: async () => {} },
   });
   app.http.listen(44318, "127.0.0.1");
@@ -111,11 +114,14 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
   await post("capture", { enabled: true });
   caption();
   await wait(() => app.state().captionCount === 1);
+  await wait(() => app.state().captions[0].translation === "日本語訳です。");
+  assert.equal(translator.prompts.length, 1);
+  assert.equal(app.state().pendingWords, 7);
   await app.understand();
   assert.equal(ai.prompts.length, 0);
   captionText += " " + Array(293).fill("word").join(" ");
   caption();
-  await wait(() => app.state().pendingWords === 300);
+  await wait(() => ai.prompts.length === 1);
   await app.understand();
   assert.equal(ai.prompts.length, 1);
   assert.equal(app.state().pendingWords, 0);
@@ -127,6 +133,7 @@ test("300語で要約・翻訳し、質問は同じスレッドで継続、新�
   captionText += " " + Array(299).fill("new").join(" ");
   caption();
   await wait(() => app.state().pendingWords === 299);
+  await wait(() => translator.prompts.length === 3);
   await app.understand();
   assert.equal(ai.prompts.length, 1);
   await post("chat", { text: "idempotent の意味は？" });
