@@ -442,6 +442,12 @@ summary {
   display: block;
   margin: auto;
 }
+.mermaid-diagram svg,
+.mermaid-diagram svg * {
+  filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
 .mermaid-pending {
   padding: 14px 0;
   color: var(--text-muted);

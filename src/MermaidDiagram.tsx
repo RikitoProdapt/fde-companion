@@ -9,6 +9,8 @@ function getRenderer() {
       startOnLoad: false,
       securityLevel: "strict",
       suppressErrorRendering: true,
+      look: "classic",
+      htmlLabels: false,
       theme: "base",
       fontFamily: '"Segoe UI", "Yu Gothic UI", sans-serif',
       themeVariables: {
@@ -25,7 +27,7 @@ function getRenderer() {
         textColor: "#f5f5f3",
         edgeLabelBackground: "#191d25",
       },
-      flowchart: { htmlLabels: false },
+      flowchart: { padding: 18, diagramPadding: 16 },
     });
     return mermaid;
   });
