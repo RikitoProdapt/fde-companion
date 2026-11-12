@@ -58,6 +58,7 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
     prompts = [];
     threads = [];
     counter = 0;
+    summaryText = '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。';
     async start() {}
     async ask(prompt, options = {}) {
       this.prompts.push(prompt);
@@ -69,7 +70,7 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
         return JSON.stringify({ translations: payload.captions.map((c) => ({ id: c.id, translation: "日本語訳です。" })) });
       if (payload.request.type === "summary")
         return JSON.stringify({
-          summary: '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。',
+          summary: this.summaryText,
         });
       return "冪等性の説明です。";
     }
@@ -190,9 +191,11 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   assert.equal(app.store.messages().filter((m) => m.role === "user").length, 2);
   assert.equal(app.state().captionCount, 1);
   await post("capture", { enabled: false });
+  ai.summaryText = '現在はAPIの冪等性を説明しています。\n\n> An idempotent API produces the same result.\n\n同じ操作を繰り返しても結果が変わらないという意味です。';
   const manual = await post("summary", {});
   assert.equal(manual.status, 202);
   await wait(() => app.state().pendingWords === 0 && !app.state().busy);
+  assert.equal(app.state().summary, ai.summaryText);
   assert.equal(ai.threads.at(-1), previousThread);
   const manualPayload = JSON.parse(ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1));
   assert.equal(manualPayload.request.question, "今何の話をしている？");

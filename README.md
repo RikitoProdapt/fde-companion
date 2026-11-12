@@ -6,6 +6,8 @@
 
 配色と文字の役割は [DESIGN.md](DESIGN.md) に定義しています。
 
+AIへの共通指示は [server/prompts.mjs](server/prompts.mjs) に集約しています。自然な段落を基本に、見出し・箇条書きは必要に応じて使い、要約の形式を固定しません。
+
 ## 現在の機能
 
 - Teams字幕をDOMの文字データから取得する。字幕OCRは使用しない。
