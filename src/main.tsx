@@ -6,6 +6,12 @@ import remarkGfm from "remark-gfm";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 
+const QUICK_QUESTIONS = [
+  { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
+  { label: "今の話題", text: "今何の話してる？" },
+  { label: "英文を解説", text: "今の英文を解説して" },
+];
+
 type Message = {
   id: string;
   role: "user" | "assistant" | "system";
@@ -375,14 +381,17 @@ function App() {
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const text = input.trim();
-    if (!text || sending) return;
+    await sendQuestion(input, true);
+  }
+  async function sendQuestion(value: string, clearDraft = false) {
+    const text = value.trim();
+    if (!text || sending || !state || !online) return;
     setSending(true);
     setError("");
     scrollState.current.chat.follow = true;
     try {
       await api("chat", { text });
-      setInput("");
+      if (clearDraft) setInput((draft) => draft.trim() === text ? "" : draft);
       setTab("chat");
       textarea.current?.focus();
     } catch (e) {
@@ -745,6 +754,20 @@ function App() {
           </div>
         )}
         <div className="composer-wrap">
+          <div className="quick-send" role="group" aria-label="クイック送信">
+            {QUICK_QUESTIONS.map((question) => (
+              <button
+                key={question.text}
+                type="button"
+                title={question.text}
+                aria-label={question.text}
+                disabled={sending || !state || !online || state.busy === "answer"}
+                onClick={() => sendQuestion(question.text)}
+              >
+                {question.label}
+              </button>
+            ))}
+          </div>
           <form className="composer" onSubmit={submit}>
             <textarea
               ref={textarea}

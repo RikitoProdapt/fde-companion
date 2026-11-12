@@ -575,6 +575,28 @@ summary {
   flex-shrink: 0;
   padding: 12px 26px 17px;
 }
+.quick-send {
+  display: flex;
+  gap: 6px;
+  padding: 0 1px 7px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.quick-send button {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #8195ae80;
+  border-radius: 7px;
+  background: var(--quote-surface);
+  color: var(--text-primary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.quick-send button:hover:not(:disabled) {
+  background: var(--answer);
+  border-color: #a0b7d4;
+}
 .composer {
   display: flex;
   align-items: center;
