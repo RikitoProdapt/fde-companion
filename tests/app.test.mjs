@@ -196,6 +196,6 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   assert.equal(ai.threads.at(-1), previousThread);
   const manualPayload = JSON.parse(ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1));
   assert.equal(manualPayload.request.question, "今何の話をしている？");
-  assert.equal(manualPayload.request.recentCaptions.at(-1).text, captionText);
+  assert.equal("recentCaptions" in manualPayload.request, false);
   ws.close();
 });
