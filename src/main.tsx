@@ -740,27 +740,28 @@ function App() {
             />
             <div className="composer-bottom">
               <div>
-                {state?.busy === "answer" && (
+                {state?.busy === "answer" ? (
                   <button
                     type="button"
-                    className="cancel-answer"
+                    className="composer-control cancel-answer"
                     onClick={() =>
                       api("cancel", {}).catch((e) => setError(e.message))
                     }
                     title="回答を停止"
                     aria-label="回答を停止"
                   >
-                    <Icon name="stop" size={13} />
+                    <span className="stop-square" aria-hidden="true" />
                   </button>
-                )}
+                ) : (
                 <button
                   type="submit"
-                  className="send-button"
+                  className="composer-control send-button"
                   disabled={!input.trim() || sending || !state || !online}
                   aria-label="質問を送信"
                 >
-                  <Icon name="arrow" size={19} />
+                  <Icon name="arrow" size={21} />
                 </button>
+                )}
               </div>
             </div>
           </form>

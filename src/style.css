@@ -551,31 +551,35 @@ summary {
   gap: 10px;
   align-items: center;
 }
-.send-button {
-  width: 31px;
-  height: 31px;
-  border-radius: 9px;
-  background: linear-gradient(145deg, #9acbff, #75a4f2);
-  color: #454545;
-  box-shadow:
-    inset 0 1px 0 #ffffff66,
-    0 2px 7px #00000015;
+.composer-control {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-primary);
+  color: #17191c;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 7px #00000025;
 }
-.send-button:hover:not(:disabled) {
-  background: #bbddff;
+.composer-control:hover:not(:disabled) {
+  background: #ffffff;
 }
-.send-button:disabled {
-  background: #508bdd20;
-  color: #c5c5c5;
-  box-shadow: inset 0 1px 0 #ffffff05;
+.composer-control:focus-visible {
+  outline: 2px solid var(--text-emphasis);
+  outline-offset: 3px;
+}
+.composer-control:disabled {
+  background: #303a48;
+  color: var(--text-muted);
+  border-color: #74849b;
+  box-shadow: none;
   opacity: 1;
 }
-.cancel-answer {
-  width: 28px;
-  height: 28px;
-  color: #aeaeae;
-  border: 1px solid #ffffff0d;
-  border-radius: 7px;
+.stop-square {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: currentColor;
 }
 .composer-hint {
   display: flex;
