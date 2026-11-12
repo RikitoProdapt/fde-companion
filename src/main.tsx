@@ -809,7 +809,7 @@ function App() {
                   disabled={!input.trim() || sending || !state || !online}
                   aria-label="質問を送信"
                 >
-                  <Icon name="arrow" size={21} />
+                  <Icon name="arrow" size={18} />
                 </button>
                 )}
               </div>
