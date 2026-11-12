@@ -2,9 +2,14 @@
   "manifest_version": 3,
   "name": "Lecture Companion — Teams captions",
   "description": "表示中のTeams文字起こしを、PC内のLecture Companionへ送ります。",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimum_chrome_version": "119",
-  "permissions": ["storage", "tabs", "alarms", "scripting"],
+  "permissions": [
+    "storage",
+    "tabs",
+    "alarms",
+    "scripting"
+  ],
   "host_permissions": [
     "http://127.0.0.1:4318/*",
     "http://localhost:4318/*",
@@ -12,11 +17,18 @@
     "https://teams.cloud.microsoft/*",
     "https://*.teams.microsoft.com/*"
   ],
-  "background": { "service_worker": "background.js" },
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
-      "matches": ["http://127.0.0.1:4318/*", "http://localhost:4318/*"],
-      "js": ["bridge.js"],
+      "matches": [
+        "http://127.0.0.1:4318/*",
+        "http://localhost:4318/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
       "run_at": "document_idle"
     },
     {
@@ -25,12 +37,17 @@
         "https://teams.cloud.microsoft/*",
         "https://*.teams.microsoft.com/*"
       ],
-      "js": ["reader.js", "captions.js"],
+      "js": [
+        "reader.js",
+        "captions.js"
+      ],
       "run_at": "document_idle",
       "all_frames": true,
       "match_about_blank": true,
       "match_origin_as_fallback": true
     }
   ],
-  "action": { "default_title": "Lecture Companion を開く" }
+  "action": {
+    "default_title": "Lecture Companion を開く"
+  }
 }

@@ -20,19 +20,41 @@ test("字幕の途中修正と重複を整理する", () => {
     );
     assert.equal(store.captions().length, 1);
     assert.match(store.context().recent, /idempotent/);
+    const rows = store.captions();
+    store.setSummary("memo", Date.now(), rows, [
+      { id: rows[0].id, translation: "訳" },
+    ]);
+    store.caption({ key: "1", text: "An API is reliable." });
+    assert.equal(store.pendingSummary().words, 0);
+    store.caption({ key: "1", text: "An API is reliable. Retry safely." });
+    assert.equal(store.pendingSummary().words, 2);
   } finally {
     store.close();
   }
 });
 
-test("停止中は取得せず、取得した字幕と自動要約を質問に渡す", async (t) => {
+test("300語で要約・翻訳し、質問は同じスレッドで継続、新スレッドは原文だけ引き継ぐ", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "fde-test-"));
   class Ai extends EventEmitter {
     status = { ready: true, auth: "chatgpt", model: "test" };
     prompts = [];
+    threads = [];
+    counter = 0;
     async start() {}
-    async ask(prompt) {
+    async ask(prompt, options = {}) {
       this.prompts.push(prompt);
+      const thread = options.threadId || "thread-" + ++this.counter;
+      this.threads.push(thread);
+      options.onThread?.(thread);
+      const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+      if (payload.request.type === "summary_translation")
+        return JSON.stringify({
+          summary: "冪等性の説明です。",
+          translations: payload.request.translationTargets.map((c) => ({
+            id: c.id,
+            translation: "日本語訳です。",
+          })),
+        });
       return "冪等性の説明です。";
     }
     close() {}
@@ -44,7 +66,6 @@ test("停止中は取得せず、取得した字幕と自動要約を質問に�
     port: 44318,
     ai,
     ocr: { close: async () => {} },
-    autoMs: 999999,
   });
   app.http.listen(44318, "127.0.0.1");
   await once(app.http, "listening");
@@ -75,14 +96,13 @@ test("停止中は取得せず、取得した字幕と自動要約を質問に�
   await once(ws, "open");
   ws.send(JSON.stringify({ type: "tabs", tabs: [{ id: 12, title: "Teams" }] }));
   await wait(() => app.state().selectedTab === 12);
+  let captionText = "An idempotent API produces the same result.";
   const caption = () =>
     ws.send(
       JSON.stringify({
         type: "captions",
         tabId: 12,
-        items: [
-          { key: "1", text: "An idempotent API produces the same result." },
-        ],
+        items: [{ key: "1", text: captionText }],
       }),
     );
   caption();
@@ -92,11 +112,47 @@ test("停止中は取得せず、取得した字幕と自動要約を質問に�
   caption();
   await wait(() => app.state().captionCount === 1);
   await app.understand();
+  assert.equal(ai.prompts.length, 0);
+  captionText += " " + Array(293).fill("word").join(" ");
+  caption();
+  await wait(() => app.state().pendingWords === 300);
+  await app.understand();
+  assert.equal(ai.prompts.length, 1);
+  assert.equal(app.state().pendingWords, 0);
+  assert.equal(app.state().captions[0].translation, "日本語訳です。");
+  await app.understand();
+  assert.equal(ai.prompts.length, 1);
+  captionText += " " + Array(299).fill("new").join(" ");
+  caption();
+  await wait(() => app.state().pendingWords === 299);
+  await app.understand();
+  assert.equal(ai.prompts.length, 1);
   await post("chat", { text: "idempotent の意味は？" });
   await wait(() =>
     app.store.messages().some((m) => m.role === "assistant" && m.text),
   );
   assert.match(ai.prompts.at(-1), /An idempotent API/);
-  assert.match(ai.prompts.at(-1), /冪等性の説明/);
+  assert.equal(ai.threads[0], ai.threads[1]);
+  assert.doesNotMatch(ai.prompts.at(-1), /冪等性の説明/);
+  await post("chat", { text: "具体例は？" });
+  await wait(
+    () =>
+      app.store.messages().filter((m) => m.role === "assistant" && m.text)
+        .length === 2,
+  );
+  assert.equal(ai.threads[0], ai.threads[2]);
+  const previousThread = app.store.nativeThread();
+  await post("chat/new", {});
+  assert.equal(app.store.messages().length, 0);
+  await post("chat", { text: "講義は何の話？" });
+  await wait(() =>
+    app.store.messages().some((m) => m.role === "assistant" && m.text),
+  );
+  assert.notEqual(app.store.nativeThread(), previousThread);
+  const lastPayload = JSON.parse(
+    ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1),
+  );
+  assert.equal(lastPayload.previousConversation.length, 0);
+  assert.match(lastPayload.lecture.captions[0].text, /An idempotent API/);
   ws.close();
 });

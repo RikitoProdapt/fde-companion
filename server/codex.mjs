@@ -103,7 +103,7 @@ export class Codex extends EventEmitter {
         clientInfo: {
           name: "fde_companion",
           title: "FDE Lecture Companion",
-          version: "0.1.0",
+          version: "1.1.0",
         },
         capabilities: { experimentalApi: true },
       });
@@ -198,24 +198,31 @@ export class Codex extends EventEmitter {
         );
     }
   }
-  async ask(prompt, { image, onDelta, signal } = {}) {
+  async ask(
+    prompt,
+    { image, onDelta, signal, threadId, onThread, outputSchema } = {},
+  ) {
+    await this.interruption;
     await this.start();
     if (signal?.aborted) throw new Error("回答を停止しました。");
     if (this.active) throw new Error("AIは別の処理を実行中です。");
-    const { thread } = await this.rpc("thread/start", {
-      cwd: this.cwd,
-      ephemeral: true,
-      approvalPolicy: "never",
-      sandbox: "read-only",
-      model: this.status.model,
-      modelProvider: "openai",
-      baseInstructions: INSTRUCTIONS,
-      config: {
-        web_search: "disabled",
-        "features.shell_tool": false,
-        "features.apps": false,
-      },
-    });
+    const { thread } = threadId
+      ? await this.rpc("thread/resume", { threadId, excludeTurns: true })
+      : await this.rpc("thread/start", {
+          cwd: this.cwd,
+          ephemeral: !onThread,
+          approvalPolicy: "never",
+          sandbox: "read-only",
+          model: this.status.model,
+          modelProvider: "openai",
+          baseInstructions: INSTRUCTIONS,
+          config: {
+            web_search: "disabled",
+            "features.shell_tool": false,
+            "features.apps": false,
+          },
+        });
+    onThread?.(thread.id);
     const input = [{ type: "text", text: prompt, text_elements: [] }];
     if (image) input.push({ type: "image", url: image });
     let abort;
@@ -240,7 +247,11 @@ export class Codex extends EventEmitter {
           this.cancel();
           return;
         }
-        this.rpc("turn/start", { threadId: thread.id, input })
+        this.rpc("turn/start", {
+          threadId: thread.id,
+          input,
+          ...(outputSchema ? { outputSchema } : {}),
+        })
           .then(({ turn }) => {
             if (this.active?.threadId === thread.id)
               this.active.turnId = turn.id;
@@ -266,11 +277,11 @@ export class Codex extends EventEmitter {
     this.active = null;
     clearTimeout(job.timer);
     if (job.turnId)
-      this.rpc(
+      this.interruption=this.rpc(
         "turn/interrupt",
         { threadId: job.threadId, turnId: job.turnId },
         5000,
-      ).catch(() => {});
+      ).catch(() => { this.close(); });
     // Restart transport if turn/start is still pending so a late turn cannot run untracked.
     else this.close();
     job.reject(new Error("回答を停止しました。"));

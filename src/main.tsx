@@ -19,6 +19,15 @@ type AppState = {
   selectedTab: number | null;
   lastCaptionAt: number | null;
   captionCount: number;
+  captions: {
+    id: number;
+    text: string;
+    speaker: string;
+    at: number;
+    translation: string | null;
+  }[];
+  pendingWords: number;
+  chatId: string;
   captionSource: "dom" | null;
   readerHealth: {
     method: string;
@@ -40,6 +49,7 @@ type AppState = {
   frame: { id: string; at: number; ocr: string; image: string } | null;
 };
 function App() {
+  const [tab, setTab] = useState<"chat" | "subtitles">("chat");
   const [state, setState] = useState<AppState | null>(null),
     [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState(""),
@@ -329,6 +339,15 @@ function App() {
         </div>
         <div className="controls">
           <button
+            onClick={() =>
+              api("chat/new", {})
+                .then(() => setTab("chat"))
+                .catch((e) => setError(e.message))
+            }
+          >
+            新しいスレッド
+          </button>
+          <button
             onClick={active ? stop : start}
             disabled={!state || starting || !online}
           >
@@ -348,10 +367,25 @@ function App() {
             }
             disabled={!active || frameBusy || starting}
           >
-            {frameBusy ? "取得中…" : state?.screen ? "画面を取得" : "画面を接続"}
+            {frameBusy
+              ? "取得中…"
+              : state?.screen
+                ? "画面を取得"
+                : "画面を接続"}
           </button>
         </div>
       </header>
+      <nav className="tabs" aria-label="表示切り替え">
+        <button aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>
+          質問
+        </button>
+        <button
+          aria-pressed={tab === "subtitles"}
+          onClick={() => setTab("subtitles")}
+        >
+          原文・翻訳
+        </button>
+      </nav>
       {state?.teams && state.teams.length > 1 && (
         <label className="source">
           取得するTeams{" "}
@@ -383,7 +417,9 @@ function App() {
               : "字幕の文字データの取得を確認中です。"}
         </p>
       )}
-      {stale && active && <p className="notice">字幕が45秒以上更新されていません。</p>}
+      {stale && active && (
+        <p className="notice">字幕が45秒以上更新されていません。</p>
+      )}
       {!state?.extension && (
         <details className="setup">
           <summary>初回の拡張機能セットアップ</summary>
@@ -408,23 +444,39 @@ function App() {
             el.scrollHeight - el.scrollTop - el.clientHeight < 140;
         }}
       >
-        {!messages.length && (
-          <div className="welcome">
-            <h2>講義について、そのまま質問。</h2>
-            <p>開始すると字幕と画面を取り込み、文脈を自動で参照します。</p>
+        {tab === "subtitles" ? (
+          <div className="subtitles">
+            <p>翻訳は新しい字幕300語ごとに更新します。</p>
+            {state?.captions.map((c) => (
+              <article className="subtitle-pair" key={c.id}>
+                <p lang="en">{c.text}</p>
+                <p lang="ja">{c.translation || "未翻訳"}</p>
+              </article>
+            ))}
           </div>
-        )}
-        {messages.map((message) => (
-          <article key={message.id} className={"message " + message.role}>
-            <small>{message.role === "user" ? "あなた" : "Companion"}</small>
-            {message.text ? (
-              <ReactMarkdown>{message.text}</ReactMarkdown>
-            ) : (
-              <p>回答を生成しています…</p>
+        ) : (
+          <>
+            {!messages.length && (
+              <div className="welcome">
+                <h2>講義について、そのまま質問。</h2>
+                <p>開始すると字幕と画面を取り込み、文脈を自動で参照します。</p>
+              </div>
             )}
-          </article>
-        ))}
-        <div ref={end} />
+            {messages.map((message) => (
+              <article key={message.id} className={"message " + message.role}>
+                <small>
+                  {message.role === "user" ? "あなた" : "Companion"}
+                </small>
+                {message.text ? (
+                  <ReactMarkdown>{message.text}</ReactMarkdown>
+                ) : (
+                  <p>回答を生成しています…</p>
+                )}
+              </article>
+            ))}
+            <div ref={end} />
+          </>
+        )}
       </main>
       {(error || state?.ai.error) && (
         <p className="error" role="alert">
@@ -466,7 +518,10 @@ function App() {
           </button>
         )}
       </form>
-      <footer>字幕は文字データから取得 · 履歴はPC内に保存 · AI処理時に必要な講義内容を送信</footer>
+      <footer>
+        字幕は文字データから取得 · 履歴はPC内に保存 ·
+        AI処理時に必要な講義内容を送信
+      </footer>
     </div>
   );
 }

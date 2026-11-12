@@ -1,9 +1,14 @@
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+export const wordCount = (text) =>
+  (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
 
 export class Store {
   constructor(path) {
     this.db = new DatabaseSync(path);
+    const hasAnalysis = !!this.db
+      .prepare("SELECT name FROM sqlite_master WHERE name='caption_analysis'")
+      .get();
     this.db
       .exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT, created INTEGER, summary TEXT DEFAULT '', summary_cursor INTEGER DEFAULT 0);
@@ -11,7 +16,20 @@ export class Store {
       CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, role TEXT, text TEXT, at INTEGER, context TEXT);
       CREATE TABLE IF NOT EXISTS frames(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, hash TEXT, image TEXT, ocr TEXT, at INTEGER, updated INTEGER);
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS caption_analysis(caption_id INTEGER PRIMARY KEY REFERENCES captions(id) ON DELETE CASCADE,source TEXT NOT NULL,words INTEGER NOT NULL,translation TEXT);
+      CREATE TABLE IF NOT EXISTS thread_captions(chat TEXT,caption_id INTEGER REFERENCES captions(id) ON DELETE CASCADE,source TEXT,PRIMARY KEY(chat,caption_id));
     `);
+    if (!hasAnalysis) {
+      const save = this.db.prepare(
+        "INSERT OR IGNORE INTO caption_analysis VALUES(?,?,?,NULL)",
+      );
+      for (const row of this.db
+        .prepare(
+          "SELECT c.id,c.text FROM captions c JOIN sessions s ON s.id=c.session WHERE c.updated<=s.summary_cursor",
+        )
+        .all())
+        save.run(row.id, row.text, wordCount(row.text));
+    }
     this.id = this.db
       .prepare("SELECT value FROM meta WHERE key=?")
       .get("active")?.value;
@@ -20,6 +38,42 @@ export class Store {
       !this.db.prepare("SELECT id FROM sessions WHERE id=?").get(this.id)
     )
       this.newSession();
+    const columns = this.db.prepare("PRAGMA table_info(messages)").all();
+    if (!columns.some((c) => c.name === "chat"))
+      this.db.exec("ALTER TABLE messages ADD COLUMN chat TEXT");
+    this.chatId = this.meta("active_chat:" + this.id) || this.newChat();
+    this.db
+      .prepare("UPDATE messages SET chat=? WHERE session=? AND chat IS NULL")
+      .run(this.chatId, this.id);
+  }
+  meta(key, value) {
+    if (value !== undefined)
+      this.db
+        .prepare("INSERT OR REPLACE INTO meta VALUES(?,?)")
+        .run(key, value);
+    return this.db.prepare("SELECT value FROM meta WHERE key=?").get(key)
+      ?.value;
+  }
+  newChat() {
+    this.chatId = randomUUID();
+    this.meta("active_chat:" + this.id, this.chatId);
+    return this.chatId;
+  }
+  nativeThread(id = this.chatId, value) {
+    return this.meta("thread:" + id, value);
+  }
+  lectureDelta(chat = this.chatId) {
+    return this.db
+      .prepare(
+        "SELECT c.id,c.text,c.speaker,c.at FROM captions c LEFT JOIN thread_captions t ON t.chat=? AND t.caption_id=c.id WHERE c.session=? AND (t.source IS NULL OR t.source<>c.text) ORDER BY c.id",
+      )
+      .all(chat, this.id);
+  }
+  delivered(captions, chat = this.chatId) {
+    const save = this.db.prepare(
+      "INSERT OR REPLACE INTO thread_captions VALUES(?,?,?)",
+    );
+    for (const row of captions) save.run(chat, row.id, row.text);
   }
   newSession() {
     this.id = randomUUID();
@@ -73,6 +127,28 @@ export class Store {
       )
       .all(this.id, limit);
   }
+  pendingSummary() {
+    const rows = this.db
+      .prepare(
+        "SELECT c.*,a.source AS processed,a.words AS processed_words FROM captions c LEFT JOIN caption_analysis a ON a.caption_id=c.id WHERE c.session=? ORDER BY c.id",
+      )
+      .all(this.id);
+    const captions = rows
+      .filter((r) => r.text !== r.processed)
+      .map((r) => ({
+        ...r,
+        addedWords: Math.max(0, wordCount(r.text) - (r.processed_words || 0)),
+      }));
+    return { captions, words: captions.reduce((n, r) => n + r.addedWords, 0) };
+  }
+  translatedCaptions(limit = 150) {
+    return this.db
+      .prepare(
+        "SELECT c.id,c.text,c.speaker,c.at,CASE WHEN a.source=c.text THEN a.translation ELSE NULL END AS translation FROM captions c LEFT JOIN caption_analysis a ON a.caption_id=c.id WHERE c.session=? ORDER BY c.id DESC LIMIT ?",
+      )
+      .all(this.id, limit)
+      .reverse();
+  }
   frame({ hash, image, ocr = "" }) {
     const previous = this.latestFrame();
     if (previous?.hash === hash) return previous;
@@ -119,16 +195,18 @@ export class Store {
       context: context ? JSON.stringify(context) : null,
     };
     this.db
-      .prepare("INSERT INTO messages VALUES(?,?,?,?,?,?)")
-      .run(...Object.values(row));
+      .prepare(
+        "INSERT INTO messages(id,session,role,text,at,context,chat) VALUES(?,?,?,?,?,?,?)",
+      )
+      .run(...Object.values(row), this.chatId);
     return row;
   }
   messages(limit = 100) {
     return this.db
       .prepare(
-        "SELECT * FROM messages WHERE session=? ORDER BY at DESC, rowid DESC LIMIT ?",
+        "SELECT * FROM messages WHERE session=? AND chat=? ORDER BY at DESC, rowid DESC LIMIT ?",
       )
-      .all(this.id, limit)
+      .all(this.id, this.chatId, limit)
       .reverse();
   }
   updateMessage(id, text) {
@@ -136,10 +214,27 @@ export class Store {
       .prepare("UPDATE messages SET text=? WHERE id=? AND session=?")
       .run(text, id, this.id);
   }
-  setSummary(text, cursor) {
-    this.db
-      .prepare("UPDATE sessions SET summary=?,summary_cursor=? WHERE id=?")
-      .run(text, cursor, this.id);
+  setSummary(text, cursor, captions = [], translations = []) {
+    this.db.exec("BEGIN");
+    try {
+      this.db
+        .prepare("UPDATE sessions SET summary=?,summary_cursor=? WHERE id=?")
+        .run(text, cursor, this.id);
+      const save = this.db.prepare(
+        "INSERT OR REPLACE INTO caption_analysis VALUES(?,?,?,?)",
+      );
+      for (const row of captions)
+        save.run(
+          row.id,
+          row.text,
+          wordCount(row.text),
+          translations.find((t) => t.id === row.id)?.translation || null,
+        );
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
   context(question = "") {
     const recent = this.captions(60);
