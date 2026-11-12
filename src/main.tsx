@@ -381,106 +381,147 @@ function App() {
       ref={layout}
       style={{ "--summary-width": sidebarWidth + "px" } as React.CSSProperties}
     >
-      <section className="chat-pane glass">
-        <header className="pane-toolbar">
-          <div className="workspace-brand" title="Lecture Companion">
-            <Icon name="wave" />
-            <span>Companion</span>
-          </div>
-          <nav className="tabs" aria-label="表示切り替え">
-            <button
-              aria-pressed={tab === "chat"}
-              onClick={() => setTab("chat")}
+      <header className="global-toolbar glass" aria-label="講義の接続と操作">
+        <div className="workspace-brand" title="Lecture Companion">
+          <Icon name="wave" />
+          <span>Companion</span>
+        </div>
+        <nav className="tabs" aria-label="表示切り替え">
+          <button aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>
+            <Icon name="chat" size={15} />
+            質問
+          </button>
+          <button
+            aria-pressed={tab === "subtitles"}
+            onClick={() => setTab("subtitles")}
+          >
+            <Icon name="captions" size={15} />
+            原文・翻訳
+          </button>
+        </nav>
+        <button
+          className="icon-button"
+          onClick={newThread}
+          disabled={!state || !online}
+          title="新しいスレッド"
+          aria-label="新しいスレッド"
+        >
+          <Icon name="plus" size={18} />
+        </button>
+        <div className="global-connections">
+          {state?.teams && state.teams.length > 1 ? (
+            <label className="global-teams">
+              <Icon name="teams" size={15} />
+              <select
+                aria-label="取得するTeams"
+                title={
+                  state.teams.find((t) => t.id === state.selectedTab)?.title
+                }
+                value={state.selectedTab ?? ""}
+                onChange={(e) =>
+                  api("teams", { tabId: Number(e.target.value) }).catch((e) =>
+                    setError(e.message),
+                  )
+                }
+              >
+                <option value="" disabled>
+                  Teamsを選択
+                </option>
+                {state.teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title
+                      .replace(/^Chat\s*\|\s*/, "")
+                      .replace(/\s*\|\s*Microsoft Teams$/, "")}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <span
+              className={
+                "global-status " + (state?.extension ? "connected" : "warning")
+              }
+              title={state?.extension ? "Teams 接続済み" : "Teams 未接続"}
             >
-              <Icon name="chat" size={15} />
-              質問
-            </button>
-            <button
-              aria-pressed={tab === "subtitles"}
-              onClick={() => setTab("subtitles")}
-            >
-              <Icon name="captions" size={15} />
-              原文・翻訳
-            </button>
-          </nav>
-          <div className="toolbar-actions">
+              <Icon name="teams" size={15} />
+              <span>Teams</span>
+            </span>
+          )}
+          <span
+            className={
+              "global-status " + (state?.ai.ready ? "ai-connected" : "warning")
+            }
+            title={state?.ai.ready ? "AI 接続済み" : "AI 未接続"}
+          >
+            <Icon name="wave" size={14} />
+            <span>AI</span>
+          </span>
+          <span
+            className={
+              "global-status caption-status " +
+              (active && state?.extension && !stale ? "connected" : "warning")
+            }
+            title={
+              captionStatus +
+              (state?.readerHealth?.method === "not-found"
+                ? " · 字幕の文字要素が未検出"
+                : "")
+            }
+          >
             <span
               className={
                 "live-dot" +
                 (active && state?.extension && !stale ? " live" : "")
               }
-              title={captionStatus}
-              aria-label={captionStatus}
             />
-            <button
-              className={"capture-toggle" + (active ? " running" : "")}
-              onClick={active ? stop : start}
-              disabled={!state || starting || !online}
-            >
-              <Icon name={active ? "pause" : "play"} size={14} />
-              <span>{starting ? "接続中" : active ? "停止" : "開始"}</span>
-            </button>
-            <button
-              className="icon-button"
-              onClick={screenAction}
-              disabled={!active || frameBusy || starting}
-              title={state?.screen ? "画面を取得" : "画面を接続"}
-              aria-label={state?.screen ? "画面を取得" : "画面を接続"}
-            >
-              <Icon name="screen" size={17} />
-            </button>
-            <button
-              className="icon-button"
-              onClick={newThread}
-              disabled={!state || !online}
-              title="新しいスレッド"
-              aria-label="新しいスレッド"
-            >
-              <Icon name="plus" size={18} />
-            </button>
-          </div>
-        </header>
-        {state?.teams && state.teams.length > 1 && (
-          <label className="source">
-            Teams
-            <select
-              value={state.selectedTab ?? ""}
-              onChange={(e) =>
-                api("teams", { tabId: Number(e.target.value) }).catch((e) =>
-                  setError(e.message),
-                )
-              }
-            >
-              <option value="" disabled>
-                取得するタブを選択
-              </option>
-              {state.teams.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {active && (!state?.extension || !state?.lastCaptionAt || stale) && (
-          <div className="connection-note">
-            <span className="live-dot" />
-            {captionStatus}
-            {state?.readerHealth?.method === "not-found"
-              ? " · 字幕の文字要素が未検出"
-              : ""}
-          </div>
-        )}
-        {!state?.extension && (
-          <details className="setup">
-            <summary>初回の拡張機能セットアップ</summary>
-            <p>
-              chrome://extensions または edge://extensions
-              でデベロッパーモードを有効にし、以下のフォルダを読み込んでください。Teamsの再読み込みは不要です。
-            </p>
-            <code>{extensionPath}</code>
-          </details>
-        )}
+            <span>
+              {!active
+                ? "停止中"
+                : !state?.extension
+                  ? "字幕未接続"
+                  : !state.lastCaptionAt
+                    ? "字幕確認中"
+                    : stale
+                      ? "字幕更新待ち"
+                      : state.captionCount + " 件"}
+            </span>
+          </span>
+        </div>
+        <div className="toolbar-actions">
+          <button
+            className={"capture-toggle" + (active ? " running" : "")}
+            onClick={active ? stop : start}
+            disabled={!state || starting || !online}
+          >
+            <Icon name={active ? "pause" : "play"} size={14} />
+            <span>{starting ? "接続中" : active ? "停止" : "開始"}</span>
+          </button>
+          <button
+            className="icon-button"
+            onClick={screenAction}
+            disabled={!active || frameBusy || starting}
+            title={state?.screen ? "画面を取得" : "画面を接続"}
+            aria-label={state?.screen ? "画面を取得" : "画面を接続"}
+          >
+            <Icon name="screen" size={17} />
+          </button>
+          {!state?.extension && (
+            <details className="global-setup">
+              <summary title="拡張機能の設定" aria-label="拡張機能の設定">
+                <Icon name="settings" size={16} />
+              </summary>
+              <div>
+                <p>
+                  chrome://extensions または edge://extensions
+                  でデベロッパーモードを有効にし、このフォルダを読み込んでください。
+                </p>
+                <code>{extensionPath}</code>
+              </div>
+            </details>
+          )}
+        </div>
+      </header>
+      <section className="chat-pane glass">
         <main
           className="conversation"
           ref={scrollBox}
@@ -699,11 +740,6 @@ function App() {
               }}
             />
           </div>
-          <div className="lecture-status">
-            <span className={"live-dot" + (active ? " live" : "")} />
-            {captionStatus}
-            <span>{state?.captionCount || 0} 件</span>
-          </div>
         </div>
       </aside>
     </div>
@@ -725,10 +761,11 @@ function MarkdownText({ text }: { text: string }) {
     </ReactMarkdown>
   );
 }
+type SummaryPoint = { title: string; details: string[]; example: string };
 function SummaryContent({ value }: { value: string }) {
   let summary: {
     topic: string;
-    points: string[];
+    points: SummaryPoint[];
     terms: { term: string; meaning: string }[];
   };
   try {
@@ -739,42 +776,74 @@ function SummaryContent({ value }: { value: string }) {
       !Array.isArray(parsed.terms)
     )
       throw new Error();
-    summary = parsed;
+    summary = {
+      ...parsed,
+      points: parsed.points.map((point: SummaryPoint | string) =>
+        typeof point === "string"
+          ? { title: "", details: [point], example: "" }
+          : point,
+      ),
+    };
   } catch {
     const lines = value.split(/\n+/).filter(Boolean);
     summary = {
       topic:
         lines.find((l) => /^#{1,3}\s/.test(l))?.replace(/^#+\s*/, "") || "—",
-      points: lines
-        .filter((l) => !/^#{1,3}\s/.test(l))
-        .map((l) => l.replace(/^[-*]\s*/, "")),
+      points: [
+        {
+          title: "",
+          details: lines
+            .filter((l) => !/^#{1,3}\s/.test(l))
+            .map((l) => l.replace(/^[-*]\s*/, "")),
+          example: "",
+        },
+      ],
       terms: [],
     };
   }
   return (
     <div className="fixed-summary markdown">
-      <section>
+      <section className="summary-topic-section">
         <h3>テーマ</h3>
         <p className="summary-topic">{summary.topic || "—"}</p>
       </section>
       <section>
-        <h3>要点</h3>
+        <h3>
+          <Icon name="notes" size={13} />
+          要点
+        </h3>
         {summary.points.length ? (
-          <ul>
+          <ol className="summary-cards">
             {summary.points.map((point, i) => (
-              <li key={i}>
-                <MarkdownText text={point} />
+              <li className="summary-card" key={i}>
+                {point.title && <h4>{point.title}</h4>}
+                <ul>
+                  {point.details.map((detail, j) => (
+                    <li key={j}>
+                      <MarkdownText text={detail} />
+                    </li>
+                  ))}
+                </ul>
+                {point.example && (
+                  <div className="point-example">
+                    <span>例</span>
+                    <MarkdownText text={point.example} />
+                  </div>
+                )}
               </li>
             ))}
-          </ul>
+          </ol>
         ) : (
           <p className="summary-pending">—</p>
         )}
       </section>
       <section>
-        <h3>用語</h3>
+        <h3>
+          <Icon name="translate" size={13} />
+          用語
+        </h3>
         {summary.terms.length ? (
-          <dl>
+          <dl className="summary-terms">
             {summary.terms.map((item, i) => (
               <div key={i}>
                 <dt>{item.term}</dt>
@@ -791,6 +860,8 @@ function SummaryContent({ value }: { value: string }) {
 }
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    teams: "M3 7h8v12H3zM13 8h7v10h-7M5 3h4v2H5zM15 3h3v3h-3z",
+    settings: "M4 7h16M4 17h16M8 4v6M16 14v6",
     notes: "M6 3h9l3 3v15H6zM14 3v5h4M9 12h6M9 16h6",
     translate:
       "M3 5h12M9 3v2M5 8c2 5 6 8 10 9M13 8c-2 5-5 8-10 10m13-8 5 11m-7-3h8",

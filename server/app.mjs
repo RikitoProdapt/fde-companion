@@ -21,7 +21,19 @@ const ANALYSIS_SCHEMA = {
       required: ["topic", "points", "terms"],
       properties: {
         topic: { type: "string" },
-        points: { type: "array", items: { type: "string" } },
+        points: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["title", "details", "example"],
+            properties: {
+              title: { type: "string" },
+              details: { type: "array", items: { type: "string" } },
+              example: { type: "string" },
+            },
+          },
+        },
         terms: {
           type: "array",
           items: {
@@ -222,7 +234,7 @@ export async function createApp({
         {
           type: "summary_translation",
           instruction:
-            "このスレッドで読んだ講義原文をもとに現在までの要約を更新してください。summaryはtopic（現在のテーマを短く一文）、points（具体的な要点を最大5項目）、terms（重要用語と講義での意味を最大4件）の固定構造で、日本語800字以内。全体を一つの文章にまとめないでください。translationTargetsの全字幕を発言ごとに省略せず自然な日本語へ翻訳してください。translationsには全idを一度ずつ入れ、指定のJSONだけ返してください。",
+            "このスレッドで読んだ講義原文をもとに現在までの要約を更新してください。summaryはtopic（現在のテーマを短く一文）、points（最大5項目。それぞれtitleは20字程度の具体的な見出し、detailsは各70字以内の箇条書き最大3つ、exampleは講義に登場した具体例だけを100字以内。例がなければ空文字）、terms（重要用語と講義での意味を最大4件）の固定構造で日本語800字以内。概念・手順・条件を分けて短く整理し、長い一段落や推測の例を作らないでください。translationTargetsの全字幕を発言ごとに省略せず自然な日本語へ翻訳してください。translationsには全idを一度ずつ入れ、指定のJSONだけ返してください。",
           translationTargets: pending.map((c) => ({ id: c.id, text: c.text })),
         },
         { signal: abort.signal, outputSchema: ANALYSIS_SCHEMA },
@@ -233,7 +245,14 @@ export async function createApp({
         !data.summary ||
         typeof data.summary.topic !== "string" ||
         !Array.isArray(data.summary.points) ||
-        !data.summary.points.every((p) => typeof p === "string") ||
+        !data.summary.points.every(
+          (p) =>
+            p &&
+            typeof p.title === "string" &&
+            Array.isArray(p.details) &&
+            p.details.every((d) => typeof d === "string") &&
+            typeof p.example === "string",
+        ) ||
         !Array.isArray(data.summary.terms) ||
         !data.summary.terms.every(
           (t) => typeof t.term === "string" && typeof t.meaning === "string",
