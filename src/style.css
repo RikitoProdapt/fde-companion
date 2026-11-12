@@ -498,7 +498,7 @@ summary {
 }
 .composer {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 12px;
   border: 1px solid #92a6c0;
   border-top-color: #b6c7dd;
@@ -507,7 +507,7 @@ summary {
     0 10px 25px #0000000a;
   background: linear-gradient(130deg, #ffffff06, transparent), var(--input);
   border-radius: 16px;
-  padding: 16px 17px 11px;
+  padding: 12px 17px;
   transition: border-color 0.2s;
 }
 .composer:focus-within {
@@ -518,19 +518,19 @@ summary {
   width: 100%;
   flex: 1;
   min-width: 0;
-  min-height: 27px;
+  min-height: 32px;
   max-height: 140px;
   resize: none;
   background: none;
   border: 0;
   outline: 0;
-  color: #efefef;
+  color: var(--text-primary);
   font-size: 14px;
-  line-height: 1.9;
-  padding: 0;
+  line-height: 24px;
+  padding: 4px 0;
 }
 .composer textarea::placeholder {
-  color: #dedede;
+  color: var(--text-muted);
 }
 .composer-bottom {
   display: flex;
@@ -1544,7 +1544,7 @@ summary {
     padding: 10px 10px 12px;
   }
   .composer {
-    padding: 13px 12px 9px;
+    padding: 12px;
     border-radius: 12px;
   }
   .composer textarea {
