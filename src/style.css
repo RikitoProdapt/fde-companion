@@ -430,6 +430,23 @@ summary {
   color: var(--text-link);
   text-underline-offset: 3px;
 }
+.mermaid-diagram {
+  margin: 14px 0;
+  padding: 14px;
+  overflow: auto;
+  background: var(--quote-surface);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+}
+.mermaid-diagram svg {
+  display: block;
+  margin: auto;
+}
+.mermaid-pending {
+  padding: 14px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
 .markdown blockquote {
   border-left: 3px solid var(--quote-border);
   background: var(--quote-surface);

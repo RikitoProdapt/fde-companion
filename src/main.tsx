@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
+import { MermaidDiagram } from "./MermaidDiagram.tsx";
 import remarkGfm from "remark-gfm";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
@@ -688,7 +689,7 @@ function App() {
                       </small>
                       <div className="markdown">
                         {message.text ? (
-                          <MarkdownText text={message.text} />
+                          <MarkdownText text={message.text} streaming={state?.busy === "answer" && message.id === messages.at(-1)?.id} />
                         ) : (
                           <p className="thinking">
                             <span />
@@ -853,22 +854,27 @@ function App() {
     </div>
   );
 }
-function MarkdownText({ text }: { text: string }) {
+const MarkdownText = React.memo(function MarkdownText({ text, streaming = false }: { text: string; streaming?: boolean }) {
+  const components = useMemo<Components>(() => ({
+    pre: ({ node, children, ...props }) => {
+      const child = React.Children.toArray(children)[0];
+      if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child) &&
+        /\blanguage-(mermaid|mmd)\b/i.test(child.props.className || "")) {
+        return <MermaidDiagram source={String(child.props.children).trim()} streaming={streaming} />;
+      }
+      return <pre {...props}>{children}</pre>;
+    },
+    table: ({ node, ...props }) => <div className="table-scroll"><table {...props} /></div>,
+  }), [streaming]);
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
-      components={{
-        table: ({ node, ...props }) => (
-          <div className="table-scroll">
-            <table {...props} />
-          </div>
-        ),
-      }}
+      components={components}
     >
       {normalizeMarkdown(text)}
     </ReactMarkdown>
   );
-}
+});
 type SummaryPoint = { title: string; details: string[]; example: string };
 function SummaryContent({ value }: { value: string }) {
   let summary: {
