@@ -1,0 +1,97 @@
+(() => {
+  // A stale isolated-world flag can survive an extension reload. Replace the
+  // old observer rather than incorrectly treating it as an active connection.
+  try {
+    globalThis.__fdeCaptionReaderV2?.dispose?.();
+  } catch {}
+  const prefix = crypto.randomUUID(),
+    nodes = new WeakMap();
+  let enabled = false,
+    counter = 0,
+    scheduled = null,
+    poll = null,
+    lastHealth = "";
+  const send = (message) => {
+    try {
+      chrome.runtime.sendMessage(message).catch(() => {});
+    } catch {
+      configure(false);
+    }
+  };
+  const normalize = (value) =>
+    value
+      .toLowerCase()
+      .replace(/[.,!?;:]/g, "")
+      .trim();
+  function scan(force = false) {
+    scheduled = null;
+    if (!enabled || !globalThis.FDECaptionReader) return;
+    const { entries, health } = FDECaptionReader.collect(document),
+      signature = JSON.stringify(health);
+    if (force || signature !== lastHealth) {
+      send({ type: "reader-health", ...health });
+      lastHealth = signature;
+    }
+    const items = [];
+    for (const { node, text, speaker } of entries) {
+      if (text.length > 6000) continue;
+      const previous = nodes.get(node);
+      if (previous?.text === text && !force) continue;
+      const common = previous
+        ? text.split(" ").filter((w) => previous.text.split(" ").includes(w))
+            .length / Math.max(1, text.split(" ").length)
+        : 0;
+      const revision =
+        previous &&
+        (normalize(text).startsWith(normalize(previous.text)) ||
+          normalize(previous.text).startsWith(normalize(text)) ||
+          common > 0.65);
+      const key = revision ? previous.key : `${prefix}-${++counter}`;
+      nodes.set(node, { text, key });
+      items.push({ key, text, speaker });
+    }
+    if (items.length) send({ type: "captions", items: items.slice(-100) });
+  }
+  // Throttle: ongoing Teams DOM updates must not indefinitely postpone reads.
+  const observer = new MutationObserver(() => {
+    if (enabled && scheduled === null)
+      scheduled = setTimeout(() => scan(), 350);
+  });
+  function configure(value) {
+    const changed = enabled !== value;
+    enabled = value;
+    if (!enabled) {
+      observer.disconnect();
+      clearTimeout(scheduled);
+      clearInterval(poll);
+      scheduled = null;
+      poll = null;
+      return;
+    }
+    if (changed) {
+      observer.observe(document.documentElement, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      poll = setInterval(() => scan(), 2500);
+    }
+    scan(true);
+  }
+  const onMessage = (message) => {
+    if (message.type === "config") configure(!!message.enabled);
+  };
+  chrome.runtime.onMessage.addListener(onMessage);
+  globalThis.__fdeCaptionReaderV2 = {
+    dispose() {
+      configure(false);
+      try {
+        chrome.runtime.onMessage.removeListener(onMessage);
+      } catch {}
+    },
+  };
+  chrome.runtime
+    .sendMessage({ type: "ready" })
+    .then((result) => configure(!!result?.enabled))
+    .catch(() => {});
+})();
