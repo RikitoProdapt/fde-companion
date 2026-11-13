@@ -991,6 +991,9 @@ summary {
   position: relative;
   flex-shrink: 0;
 }
+.lecture-menu > summary { display: flex; align-items: center; gap: 6px; max-width: 145px; cursor: pointer; font-size: 11px; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 5px 7px; border: 1px solid #7996c540; border-radius: 6px; background: #ffffff09; }
+.lecture-menu > summary::-webkit-details-marker { display: none; }
+.lecture-menu .thread-list { width: 250px; }
 .thread-list {
   position: absolute;
   left: 0;

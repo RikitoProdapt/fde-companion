@@ -105,7 +105,7 @@ export class Store {
     this.id = randomUUID();
     this.db
       .prepare("INSERT INTO sessions(id,title,created) VALUES(?,?,?)")
-      .run(this.id, "FDE 研修", Date.now());
+      .run(this.id, new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }) + " 講義", Date.now());
     this.db
       .prepare("INSERT OR REPLACE INTO meta VALUES(?,?)")
       .run("active", this.id);
@@ -125,6 +125,7 @@ export class Store {
     if (!this.db.prepare("SELECT id FROM sessions WHERE id=?").get(id))
       return false;
     this.id = id;
+    this.chatId = this.meta("active_chat:" + id) || this.newChat();
     this.db
       .prepare("INSERT OR REPLACE INTO meta VALUES(?,?)")
       .run("active", id);

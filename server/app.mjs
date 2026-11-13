@@ -56,7 +56,8 @@ export async function createApp({
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, token, { mode: 0o600 });
   const store = new Store(join(dataDir, "lecture.sqlite"));
   speech ??= new Speech(root);
-  let inputSource = "teams", microphoneSession = null;
+  let inputSource = resume.inputSource === "microphone" ? "microphone" : "teams", microphoneSession = null;
+  let switchingLecture = false;
   ai ??= new Codex({ cwd: join(dataDir, "ai-workspace") });
   translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS });
   const app = express();
@@ -149,6 +150,7 @@ export async function createApp({
       return f ? { id: f.id, at: f.at } : null;
     })(),
     sessionId: store.id,
+    lectureTitle: store.session().title,
   });
   const update = () => {
     if (!closing) notify("state", { state: state() });
@@ -170,6 +172,7 @@ export async function createApp({
     translationJob = (async () => {
       while (!closing && translationPending.size) {
         const captions = [...translationPending.values()];
+        const epoch = generation;
         translationPending.clear();
         try {
           const result = await translator.ask(
@@ -183,10 +186,10 @@ export async function createApp({
             !captions.every((c) => data.translations.some((t) => t.id === c.id && typeof t.translation === "string" && t.translation.trim())))
             throw new Error("翻訳の応答形式を確認できませんでした。");
           store.saveTranslations(captions, data.translations);
-          translationError = null;
+          if (epoch === generation) translationError = null;
         } catch (error) {
           if (closing) return;
-          translationError = error.message;
+          if (epoch === generation) translationError = error.message;
         }
         update();
       }
@@ -302,6 +305,47 @@ export async function createApp({
     next();
   });
   app.use(express.json({ limit: "7mb" }));
+  app.use("/api", (req, res, next) => {
+    if (switchingLecture && req.method === "POST") return res.status(409).json({ error: "講義を切り替えています。" });
+    next();
+  });
+  app.get("/api/lectures", (_req, res) => res.json({ lectures: store.sessions() }));
+  async function switchLecture(req, res, create) {
+    const id = req.body.id;
+    if (!create && !store.sessions().some(row => row.id === id)) return res.status(404).json({ error: "講義が見つかりません。" });
+    switchingLecture = true;
+    capture = false;
+    microphoneSession = null;
+    screen = false;
+    screenHealth = null;
+    stopCurrentAnswer();
+    currentAbort?.abort();
+    generation++;
+    chatGeneration++;
+    translationPending.clear();
+    broadcast();
+    update();
+    try {
+      await enqueue(() => {
+        if (create) store.newSession();
+        store.activate(create ? store.id : id);
+        lastAuto = 0;
+        autoError = null;
+        autoErrorUntil = 0;
+        translationError = null;
+        readerHealth = null;
+        readerFrames.clear();
+        const last = store.captions(1)[0];
+        lastCaptionAt = last?.at || null;
+        captionSource = last ? (last.source_key.startsWith("mic:") ? "microphone" : "dom") : null;
+        notify("reset", { messages: store.messages() });
+        update();
+      });
+      res.json({ state: state(), messages: store.messages() });
+    } finally { switchingLecture = false; }
+  }
+  app.post("/api/lectures/new", (req, res) => switchLecture(req, res, true));
+  app.post("/api/lectures/select", (req, res) => switchLecture(req, res, false));
   app.get("/api/bootstrap", (_req, res) =>
     res.json({
       token,
@@ -343,9 +387,10 @@ export async function createApp({
   });
   app.post("/api/microphone/start", async (_req, res) => {
     if (inputSource !== "microphone" || capture) return res.status(409).json({ error: "PCマイクを選択し、停止状態から開始してください。" });
+    const lectureId = store.id;
     try {
       await speech.start();
-      if (inputSource !== "microphone" || capture) return res.status(409).json({ error: "入力元が変更されました。" });
+      if (inputSource !== "microphone" || capture || store.id !== lectureId || switchingLecture) return res.status(409).json({ error: "入力元または講義が変更されました。" });
       microphoneSession = randomBytes(16).toString("hex");
       res.json({ session: microphoneSession });
     } catch (error) { res.status(503).json({ error: error.message }); }
@@ -634,8 +679,11 @@ export async function createApp({
           store.adoptNativeCaptions(message.tabId, message.items.slice(0, 100));
           for (const item of message.items.slice(0, 100))
             if (typeof item.key === "string" && typeof item.text === "string") {
+              const key = `${message.tabId}:${item.key}`;
+              // Reconnecting must not replay a previous lecture's visible caption rows.
+              if (store.db.prepare("SELECT 1 FROM captions WHERE source_key=? AND session<>? AND NOT EXISTS (SELECT 1 FROM captions WHERE source_key=? AND session=?) LIMIT 1").get(key, store.id, key, store.id)) continue;
               const itemChanged = store.caption({
-                  key: `${message.tabId}:${item.key}`,
+                  key,
                   text: item.text,
                   speaker: typeof item.speaker === "string" ? item.speaker : "",
                 });

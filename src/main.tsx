@@ -69,6 +69,7 @@ type AppState = {
   translator: { error: string | null };
   screenHealth: { status: string; message: string; at: number; width: number; height: number } | null;
   sessionId: string;
+  lectureTitle: string;
   ai: {
     ready: boolean;
     auth: string;
@@ -78,6 +79,9 @@ type AppState = {
   frame: { id: string; at: number } | null;
 };
 function App() {
+  const [lectures, setLectures] = useState<{ id: string; title: string; created: number }[]>([]);
+  const [changingLecture, setChangingLecture] = useState(false);
+  const lectureMenu = useRef<HTMLDetailsElement | null>(null);
   const [chats, setChats] = useState<
     {
       id: string;
@@ -364,6 +368,22 @@ function App() {
     catch (e) { setError((e as Error).message); }
     finally { setFrameBusy(false); }
   }
+  async function changeLecture(id?: string) {
+    setChangingLecture(true);
+    setError("");
+    try {
+      if (microphone.current) { await microphone.current.stop(); microphone.current = null; }
+      const data = await api(id ? "lectures/select" : "lectures/new", id ? { id } : {});
+      setState(data.state);
+      setMessages(data.messages);
+      setInput("");
+      setHistoryOpen(false);
+      setTab("chat");
+      scrollState.current = { chat: { top: 0, follow: true, anchor: null }, subtitles: { top: 0, follow: true, anchor: null } };
+      if (lectureMenu.current) lectureMenu.current.open = false;
+    } catch (e) { setError((e as Error).message); }
+    finally { setChangingLecture(false); }
+  }
   const screenError = active && ["unreadable", "ambiguous"].includes(state?.screenHealth?.status || "") ? state?.screenHealth?.message : null;
   const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   return (
@@ -377,6 +397,18 @@ function App() {
           <Icon name="wave" />
           <span>Companion</span>
         </div>
+        <details className="thread-menu lecture-menu" ref={lectureMenu}
+          onToggle={e => { if (e.currentTarget.open) api("lectures").then(data => setLectures(data.lectures)).catch(e => setError(e.message)); }}>
+          <summary title="講義を切り替え" aria-label="講義を切り替え">{state?.lectureTitle || "講義"}<span>⌄</span></summary>
+          <div className="thread-list" role="menu" aria-label="講義">
+            <button role="menuitem" disabled={changingLecture || starting || !online} onClick={() => changeLecture()}><span className="thread-title">＋ 新しい講義</span></button>
+            {lectures.map(lecture => <button role="menuitem" key={lecture.id} className={lecture.id === state?.sessionId ? "current" : ""}
+              disabled={changingLecture || starting || !online} onClick={() => changeLecture(lecture.id)}>
+              <span className="thread-title">{lecture.title}</span><time>{time(lecture.created)}</time>
+              {lecture.id === state?.sessionId && <span className="thread-selected">●</span>}
+            </button>)}
+          </div>
+        </details>
         <nav className="tabs" aria-label="表示切り替え">
           <button aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>
             <Icon name="chat" size={15} />
@@ -528,7 +560,7 @@ function App() {
           <button
             className={"capture-toggle" + (active ? " running" : "")}
             onClick={active ? stop : start}
-            disabled={!state || starting || !online}
+            disabled={!state || starting || changingLecture || !online}
           >
             <Icon name={active ? "pause" : "play"} size={14} />
             <span>{starting ? "接続中" : active ? "停止" : "開始"}</span>
