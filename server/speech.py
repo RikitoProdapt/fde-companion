@@ -14,7 +14,7 @@ for line in sys.stdin:
         if not np.isfinite(audio).all():
             raise ValueError("Invalid audio samples")
         segments, _ = model.transcribe(
-            audio, language="en", beam_size=1, vad_filter=True,
+            audio, language="en", beam_size=3, temperature=0, vad_filter=True,
             condition_on_previous_text=False, word_timestamps=True,
             vad_parameters={"min_silence_duration_ms": 400},
         )

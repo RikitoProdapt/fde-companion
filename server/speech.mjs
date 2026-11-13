@@ -9,7 +9,7 @@ export class Speech {
     if (this.ready) return;
     if (this.starting) return this.starting;
     const python = join(this.root, ".cache/speech-venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-    const model = join(this.root, "data/speech-model");
+    const model = join(this.root, "data/speech-small.en");
     if (!existsSync(python) || !existsSync(join(model, "model.bin")))
       throw new Error("音声認識の初期設定が必要です。npm run setup:speech を実行してください。");
     this.starting = new Promise((resolve, reject) => {
