@@ -11,6 +11,49 @@ let socket = null,
   reconnect = null;
 const installing = new Set();
 const captionQueues = new Map();
+const screenCandidates = new Map();
+let screenTimer = null, screenPending = false, screenForced = false, screenStatus = "";
+
+function configureScreen() {
+  if (screenTimer) clearInterval(screenTimer);
+  screenTimer = null;
+  screenStatus = "";
+  if (config.enabled && config.selectedTab != null) {
+    screenTimer = setInterval(() => captureSharedScreen(), 1000);
+    captureSharedScreen();
+  }
+}
+
+async function captureSharedScreen(force = false) {
+  if (screenPending) { screenForced ||= force; return; }
+  if (!config.enabled || config.selectedTab == null || socket?.readyState !== WebSocket.OPEN) return;
+  screenPending = true;
+  const tabId = config.selectedTab, transport = socket;
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: (force) => globalThis.__fdeSharedScreen?.capture(force), args: [force],
+    });
+    if (!config.enabled || config.selectedTab !== tabId || socket !== transport || transport.readyState !== WebSocket.OPEN) return;
+    const results = frames.map((frame) => frame.result).filter(Boolean);
+    const ready = results.filter((result) => result.status === "ready");
+    const result = ready.length === 1 ? ready[0] : ready.length > 1
+      ? { status: "ambiguous", message: "複数の共有映像が検出されました。" }
+      : results.find((result) => result.status === "unreadable" || result.status === "ambiguous") || { status: "not-found", message: "共有画面待ち" };
+    const { image, elapsedMs, ...health } = result;
+    const signature = JSON.stringify(health);
+    if (signature !== screenStatus || force) {
+      transport.send(JSON.stringify({ type: "screen-status", tabId, ...health, elapsedMs }));
+      screenStatus = signature;
+    }
+    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image }));
+  } catch {
+    // A tab that is closing or changing frame structure will be retried next second.
+  } finally {
+    screenPending = false;
+    if (screenForced) { screenForced = false; captureSharedScreen(true); }
+  }
+}
 
 // Runs in Teams' MAIN world. Read existing DOM/React identity only; no Teams actions.
 function readNativeCaptions(items) {
@@ -60,10 +103,25 @@ async function applyConfig() {
       if (message.enabled && version !== chrome.runtime.getManifest().version) {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id, allFrames: true },
-          files: ["reader.js", "captions.js"],
+          files: ["reader.js", "captions.js", "screen.js"],
         });
       }
       await chrome.tabs.sendMessage(tab.id, message);
+      if (message.enabled && !screenCandidates.has(tab.id)) {
+        const frames = await chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: true }, world: "MAIN",
+          func: () => [...document.querySelectorAll("video")].map((video) => {
+            const ancestors = [];
+            for (let el = video, i = 0; el && i < 8; el = el.parentElement, i++) {
+              ancestors.push({ tag: el.tagName, attributes: Object.fromEntries([...el.attributes]
+                .filter(({ name }) => name === "id" || name === "role" || name === "class" || name.startsWith("data-") || name.startsWith("aria-"))
+                .map(({ name, value }) => [name, value.slice(0, 240)])) });
+            }
+            return { tag: "VIDEO_METADATA", width: video.videoWidth, height: video.videoHeight, readyState: video.readyState, paused: video.paused, ancestors };
+          }),
+        });
+        screenCandidates.set(tab.id, frames.flatMap((frame) => frame.result || []));
+      }
     } catch {
       /* Reader health reports whether injection succeeded. */
     } finally {
@@ -105,8 +163,9 @@ function connect() {
           config.enabled !== message.enabled ||
           config.selectedTab !== message.selectedTab;
         config = message;
-        if (changed) applyConfig();
+        if (changed) { applyConfig(); configureScreen(); }
       }
+      if (message.type === "capture-frame" && message.tabId === config.selectedTab) captureSharedScreen(true);
     } catch {
       /* Invalid data cannot enable capture. */
     }
@@ -116,6 +175,7 @@ function connect() {
     if (socket !== ws) return;
     socket = null;
     config = { enabled: false, selectedTab: null };
+    configureScreen();
     clearInterval(ping);
     applyConfig();
     clearTimeout(reconnect);
@@ -167,7 +227,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         roots: message.roots,
         frameId: sender.frameId,
         version: chrome.runtime.getManifest().version,
-        candidates: message.candidates,
+        candidates: [...(screenCandidates.get(sender.tab.id) || []), ...(message.candidates || [])],
       }),
     );
   if (

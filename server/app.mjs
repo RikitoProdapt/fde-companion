@@ -6,8 +6,8 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Store } from "./store.mjs";
 import { Codex } from "./codex.mjs";
+import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
-import { Ocr } from "./ocr.mjs";
 
 const HELP =
   "Teamsで文字起こしを表示し、上の「開始」を押してください。講義の文脈を自動で整理します。質問は日本語・英語のどちらでもどうぞ。";
@@ -43,7 +43,7 @@ export async function createApp({
   dataDir = join(root, "data"),
   ai,
   translator,
-  ocr,
+  speech,
   port = 4318,
   dev = false,
   resume = {},
@@ -55,18 +55,19 @@ export async function createApp({
     : randomBytes(32).toString("hex");
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, token, { mode: 0o600 });
   const store = new Store(join(dataDir, "lecture.sqlite"));
+  speech ??= new Speech(root);
+  let inputSource = "teams", microphoneSession = null;
   ai ??= new Codex({ cwd: join(dataDir, "ai-workspace") });
   translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS });
-  ocr ??= new Ocr(root);
   const app = express();
   const http = createServer(app);
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 256000 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 7000000 });
   const clients = new Set();
   const extensions = new Set();
   let closing = false,
     capture = resume.capture === true,
-    screen = resume.screen === true,
-    framePending = false,
+    screen = false,
+    screenHealth = null,
     busy = null,
     queue = Promise.resolve(),
     generation = 0,
@@ -76,7 +77,6 @@ export async function createApp({
   let lastAuto = 0,
     autoErrorUntil = 0,
     autoError = null,
-    ocrError = null,
     lastCaptionAt = null,
     teams = [],
     selectedTab = Number.isInteger(resume.selectedTab)
@@ -105,9 +105,25 @@ export async function createApp({
     for (const res of clients)
       res.write(`data: ${JSON.stringify({ type, ...value })}\n\n`);
   };
+  function latestSharedFrame() {
+    const id = store.meta("shared-frame:" + store.id);
+    return id ? store.db.prepare("SELECT * FROM frames WHERE id=? AND session=?").get(id, store.id) : null;
+  }
+  function saveSharedFrame(image) {
+    if (typeof image !== "string" || image.length > 6500000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)) return;
+    const hash = createHash("sha256").update(image).digest("hex");
+    if (latestSharedFrame()?.hash === hash) return;
+    const frame = store.frame({ hash, image });
+    store.meta("shared-frame:" + store.id, frame.id);
+    screen = true;
+    store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id);
+    update();
+  }
   const state = () => ({
     capture,
+    inputSource,
     screen,
+    screenHealth,
     busy,
     ai: ai.status,
     translator: translator.status,
@@ -128,10 +144,9 @@ export async function createApp({
     pendingWords: store.pendingSummary().words,
     summaryAt: lastAuto || store.session().summary_cursor || null,
     autoError,
-    ocrError,
     frame: (() => {
-      const f = store.latestFrame();
-      return f ? { id: f.id, at: f.at, ocr: f.ocr, image: f.image } : null;
+      const f = latestSharedFrame();
+      return f ? { id: f.id, at: f.at } : null;
     })(),
     sessionId: store.id,
   });
@@ -142,26 +157,9 @@ export async function createApp({
     for (const ws of extensions)
       if (ws.readyState === WebSocket.OPEN)
         ws.send(
-          JSON.stringify({ type: "config", enabled: capture, selectedTab }),
+          JSON.stringify({ type: "config", enabled: capture && inputSource === "teams", selectedTab }),
         );
   };
-  async function processFrame(frame) {
-    if (framePending || !frame?.image || closing) return;
-    framePending = true;
-    const epoch = generation;
-    try {
-      const text = await ocr.recognize(frame.image);
-      if (epoch !== generation || closing) return;
-      store.setOcr(frame.id, text);
-      ocrError = null;
-    } catch {
-      if (epoch === generation && !closing)
-        ocrError = "画面の文字認識に失敗しました。画像を使って質問できます。";
-    } finally {
-      framePending = false;
-      if (epoch === generation) update();
-    }
-  }
   function enqueue(task) {
     const result = queue.then(task);
     queue = result.catch(() => {});
@@ -199,7 +197,7 @@ export async function createApp({
     { chatId = store.chatId, signal, onDelta, outputSchema, userId } = {},
   ) {
     const captions = store.lectureDelta(chatId),
-      frame = store.latestFrame();
+      frame = latestSharedFrame();
     const nativeThread = store.nativeThread(chatId),
       newFrame = frame && frame.id !== store.meta("frame:" + chatId);
     const history = nativeThread
@@ -207,7 +205,7 @@ export async function createApp({
       : store
           .messages(1000)
           .filter((m) => m.id !== userId && m.role !== "system" && m.text);
-    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: newFrame ? { at: frame.at, text: frame.ocr } : null }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
+    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: newFrame ? { at: frame.at } : null }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
     const result = await ai.ask(
       prompt, {
       threadId: nativeThread,
@@ -327,20 +325,74 @@ export async function createApp({
     if (typeof req.body.enabled !== "boolean")
       return res.status(400).json({ error: "enabled must be boolean" });
     capture = req.body.enabled;
+    if (!capture) microphoneSession = null;
+    if (!capture) { screen = false; screenHealth = null; }
     if (!capture && busy === "summary") currentAbort?.abort();
     broadcast();
     update();
     res.json({ state: state() });
   });
-  app.post("/api/screen", (req, res) => {
-    screen = req.body.enabled === true;
+  app.post("/api/input", (req, res) => {
+    if (!["teams", "microphone"].includes(req.body.source)) return res.status(400).json({ error: "入力元が不正です。" });
+    if (capture) return res.status(409).json({ error: "停止してから入力元を変更してください。" });
+    inputSource = req.body.source;
+    if (inputSource === "microphone") store.meta("shared-frame:" + store.id, "");
+    microphoneSession = null;
     update();
-    res.json({ ok: true });
+    res.json({ state: state() });
+  });
+  app.post("/api/microphone/start", async (_req, res) => {
+    if (inputSource !== "microphone" || capture) return res.status(409).json({ error: "PCマイクを選択し、停止状態から開始してください。" });
+    try {
+      await speech.start();
+      if (inputSource !== "microphone" || capture) return res.status(409).json({ error: "入力元が変更されました。" });
+      microphoneSession = randomBytes(16).toString("hex");
+      res.json({ session: microphoneSession });
+    } catch (error) { res.status(503).json({ error: error.message }); }
+  });
+  let audioBusy = false;
+  const audioSequences = new Map();
+  app.post("/api/microphone/chunk", async (req, res) => {
+    const { session, sequence, pcm, overlap, at } = req.body;
+    if (!capture || inputSource !== "microphone" || !microphoneSession || session !== microphoneSession)
+      return res.status(409).json({ error: "マイク入力は停止中です。" });
+    if (!Number.isInteger(sequence) || sequence < 0 || typeof pcm !== "string" || pcm.length > 700000 ||
+        !/^[A-Za-z0-9+/]+=*$/.test(pcm) || ![0, 1].includes(overlap) || !Number.isFinite(at))
+      return res.status(400).json({ error: "音声データが不正です。" });
+    const bytes = Buffer.from(pcm, "base64");
+    if (!bytes.length || bytes.length % 4 || bytes.length > 512000) return res.status(400).json({ error: "音声データが不正です。" });
+    if (sequence <= (audioSequences.get(session) ?? -1)) return res.json({ ok: true });
+    if (audioBusy) return res.status(409).json({ error: "音声認識が処理中です。" });
+    audioBusy = true;
+    const lectureId = store.id;
+    try {
+      const text = await speech.transcribe(pcm, overlap);
+      if (capture && inputSource === "microphone" && microphoneSession === session && store.id === lectureId) {
+        audioSequences.clear();
+        audioSequences.set(session, sequence);
+        if (text?.trim()) {
+          const key = `mic:${session}:${sequence}`;
+          store.caption({ key, text, at });
+          const row = store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
+          translationPending.set(row.id, row);
+          translatePending();
+          enqueue(understand);
+          lastCaptionAt = Date.now();
+          captionSource = "microphone";
+          update();
+        }
+      }
+      res.json({ ok: true });
+    } catch (error) { res.status(503).json({ error: error.message }); }
+    finally { audioBusy = false; }
   });
   app.post("/api/teams", (req, res) => {
     if (req.body.tabId !== null && !teams.some((t) => t.id === req.body.tabId))
       return res.status(400).json({ error: "Teamsのタブが見つかりません。" });
+    if (selectedTab !== req.body.tabId) store.meta("shared-frame:" + store.id, "");
     selectedTab = req.body.tabId;
+    screen = false;
+    screenHealth = null;
     readerHealth = null;
     readerFrames.clear();
     broadcast();
@@ -378,7 +430,7 @@ export async function createApp({
     const epoch = generation;
     const chatEpoch = chatGeneration,
       chatId = store.chatId;
-    const frame = store.latestFrame();
+    const frame = latestSharedFrame();
     const evidence = {
       captionCount: store.captions(100000).length,
       frameAt: frame?.at || null,
@@ -477,31 +529,14 @@ export async function createApp({
     currentAbort?.abort();
     res.json({ ok: true });
   });
-  app.post("/api/frame", async (req, res) => {
-    if (!capture)
-      return res.status(409).json({ error: "取り込みは停止中です。" });
-    const { image } = req.body;
-    if (
-      typeof image !== "string" ||
-      !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image) ||
-      image.length > 6500000
-    )
-      return res.status(400).json({ error: "Invalid image." });
-    if (framePending)
-      return res.status(429).json({ error: "前の画面を処理しています。" });
-    const hash = createHash("sha256").update(image).digest("hex");
-    if (store.latestFrame()?.hash === hash)
-      return res.json({ unchanged: true });
-    const frame = store.frame({ hash, image });
-    update();
-    res.status(202).json({ id: frame.id });
-    await processFrame(frame);
-    // Keep historical OCR but only the latest 12 images to bound local disk use.
-    store.db
-      .prepare(
-        "UPDATE frames SET image=NULL WHERE session=? AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)",
-      )
-      .run(store.id, store.id);
+  app.post("/api/frame/capture", (_req, res) => {
+    if (inputSource !== "teams") return res.status(409).json({ error: "Teams字幕に切り替えてください。" });
+    if (!capture) return res.status(409).json({ error: "開始してから画面を取得してください。" });
+    if (selectedTab == null) return res.status(409).json({ error: "Teamsタブを選択してください。" });
+    if (!extensions.size) return res.status(409).json({ error: "拡張機能を接続してください。" });
+    for (const ws of extensions) if (ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ type: "capture-frame", tabId: selectedTab }));
+    res.status(202).json({ ok: true });
   });
   app.use("/api", (_req, res) =>
     res
@@ -529,12 +564,21 @@ export async function createApp({
     update();
     ws.on("close", () => {
       extensions.delete(ws);
+      if (!extensions.size) screen = false;
       update();
     });
     ws.on("error", () => ws.close());
     ws.on("message", (raw) => {
       try {
         const message = JSON.parse(raw.toString());
+        if (capture && inputSource === "teams" && message.tabId === selectedTab) {
+          if (message.type === "shared-frame") saveSharedFrame(message.image);
+          if (message.type === "screen-status" && ["ready", "not-found", "unreadable", "ambiguous"].includes(message.status)) {
+            screen = message.status === "ready";
+            screenHealth = { status: message.status, message: String(message.message || "").slice(0, 240), at: Date.now(), width: Number(message.width) || 0, height: Number(message.height) || 0 };
+            update();
+          }
+        }
         if (
           message.type === "reader-health" &&
           message.tabId === selectedTab &&
@@ -579,6 +623,7 @@ export async function createApp({
         }
         if (
           message.type === "captions" &&
+          inputSource === "teams" &&
           capture &&
           selectedTab != null &&
           message.tabId === selectedTab &&
@@ -656,10 +701,10 @@ export async function createApp({
       currentAbort?.abort();
       ai.close();
       translator.close();
+      speech.close();
       for (const ws of extensions) ws.terminate();
       for (const res of clients) res.end();
       wss.close();
-      await ocr.close();
       await vite?.close();
       await new Promise((resolve) => http.close(resolve));
       await queue;

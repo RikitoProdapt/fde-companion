@@ -5,6 +5,7 @@ import { MermaidDiagram } from "./MermaidDiagram.tsx";
 import remarkGfm from "remark-gfm";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
+import { openMicrophone } from "./microphone.ts";
 
 const QUICK_QUESTIONS = [
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
@@ -36,6 +37,7 @@ function visibleCaptionAnchor(el: HTMLDivElement): ScrollPosition["anchor"] {
   return null;
 }
 type AppState = {
+  inputSource: "teams" | "microphone";
   capture: boolean;
   screen: boolean;
   busy: string | null;
@@ -53,7 +55,7 @@ type AppState = {
   }[];
   pendingWords: number;
   chatId: string;
-  captionSource: "dom" | null;
+  captionSource: "dom" | "microphone" | null;
   readerHealth: {
     method: string;
     nodes: number;
@@ -65,7 +67,7 @@ type AppState = {
   autoError: string | null;
   translationError: string | null;
   translator: { error: string | null };
-  ocrError: string | null;
+  screenHealth: { status: string; message: string; at: number; width: number; height: number } | null;
   sessionId: string;
   ai: {
     ready: boolean;
@@ -73,7 +75,7 @@ type AppState = {
     model: string | null;
     error: string | null;
   };
-  frame: { id: string; at: number; ocr: string; image: string } | null;
+  frame: { id: string; at: number } | null;
 };
 function App() {
   const [chats, setChats] = useState<
@@ -123,14 +125,20 @@ function App() {
   const [extensionPath, setExtensionPath] = useState(""),
     [frameBusy, setFrameBusy] = useState(false),
     [now, setNow] = useState(Date.now());
-  const token = useRef(""),
-    stateRef = useRef<AppState | null>(null),
-    video = useRef<HTMLVideoElement | null>(null),
-    stream = useRef<MediaStream | null>(null);
-  const previous = useRef<Uint8ClampedArray | null>(null),
-    interval = useRef<ReturnType<typeof setInterval> | null>(null),
-    inFlight = useRef(false),
-    textarea = useRef<HTMLTextAreaElement | null>(null);
+  const token = useRef("");
+  const microphone = useRef<Awaited<ReturnType<typeof openMicrophone>> | null>(null);
+  useEffect(() => () => { void microphone.current?.cancel(); }, []);
+  useEffect(() => {
+    const release = () => {
+      if (!microphone.current) return;
+      void microphone.current.cancel();
+      void fetch("/api/capture", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Local-Token": token.current }, body: JSON.stringify({ enabled: false }) });
+      microphone.current = null;
+    };
+    window.addEventListener("pagehide", release);
+    return () => window.removeEventListener("pagehide", release);
+  }, []);
+  const textarea = useRef<HTMLTextAreaElement | null>(null);
   const scrollBox = useRef<HTMLDivElement | null>(null);
   const scrollState = useRef<Record<"chat" | "subtitles", ScrollPosition>>({
     chat: { top: 0, follow: true, anchor: null },
@@ -155,9 +163,6 @@ function App() {
     return data;
   }, []);
   useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
-  useEffect(() => {
     let source: EventSource | undefined,
       disposed = false,
       pair: ReturnType<typeof setInterval> | undefined;
@@ -167,11 +172,8 @@ function App() {
         if (disposed) return;
         token.current = data.token;
         setState(data.state);
-        stateRef.current = data.state;
         setMessages(data.messages);
         setExtensionPath(data.extensionPath);
-        if (data.state.screen)
-          api("screen", { enabled: false }).catch(() => {});
         const handshake = () =>
           window.postMessage(
             { type: "fde:pair", token: token.current },
@@ -216,7 +218,6 @@ function App() {
             );
           if (item.type === "reset") {
             setMessages(item.messages);
-            previous.current = null;
           }
         };
       } catch (e) {
@@ -257,127 +258,31 @@ function App() {
     }
   }, [input]);
 
-  const captureFrame = useCallback(
-    async (force = false) => {
-      const v = video.current;
-      if (
-        !v ||
-        v.readyState < 2 ||
-        !stateRef.current?.capture ||
-        inFlight.current
-      )
-        return;
-      inFlight.current = true;
-      setFrameBusy(true);
-      try {
-        const mini = document.createElement("canvas");
-        mini.width = 48;
-        mini.height = 27;
-        const ctx = mini.getContext("2d")!;
-        ctx.drawImage(v, 0, 0, 48, 27);
-        const pixels = ctx.getImageData(0, 0, 48, 27).data;
-        if (!force && previous.current) {
-          let difference = 0;
-          for (let i = 0; i < pixels.length; i += 4)
-            difference +=
-              Math.abs(pixels[i] - previous.current[i]) +
-              Math.abs(pixels[i + 1] - previous.current[i + 1]) +
-              Math.abs(pixels[i + 2] - previous.current[i + 2]);
-          if (difference / (48 * 27 * 3) < 2.3) return;
-        }
-        const canvas = document.createElement("canvas");
-        const scale = Math.min(1, 1600 / v.videoWidth, 1000 / v.videoHeight);
-        canvas.width = Math.round(v.videoWidth * scale);
-        canvas.height = Math.round(v.videoHeight * scale);
-        canvas
-          .getContext("2d")!
-          .drawImage(v, 0, 0, canvas.width, canvas.height);
-        await api("frame", { image: canvas.toDataURL("image/jpeg", 0.86) });
-        previous.current = new Uint8ClampedArray(pixels);
-      } catch (e) {
-        setError((e as Error).message);
-      } finally {
-        inFlight.current = false;
-        setFrameBusy(false);
-      }
-    },
-    [api],
-  );
-  const stopScreen = useCallback(() => {
-    clearInterval(interval.current ?? undefined);
-    interval.current = null;
-    const current = stream.current;
-    stream.current = null;
-    current?.getTracks().forEach((t) => t.stop());
-    if (video.current) {
-      video.current.srcObject = null;
-      video.current = null;
-    }
-    previous.current = null;
-  }, []);
-  useEffect(() => () => stopScreen(), [stopScreen]);
-  useEffect(() => {
-    if (state && !state.capture) stopScreen();
-  }, [state?.capture, stopScreen]);
-
-  async function chooseScreen() {
-    const requested = navigator.mediaDevices.getDisplayMedia({
-      video: { displaySurface: "browser" },
-      audio: false,
-      selfBrowserSurface: "exclude",
-      monitorTypeSurfaces: "exclude",
-    } as DisplayMediaStreamOptions);
-    const selected = await requested;
-    stopScreen();
-    stream.current = selected;
-    const v = document.createElement("video");
-    v.muted = true;
-    v.srcObject = selected;
-    video.current = v;
-    await v.play();
-    selected.getVideoTracks()[0].onended = () => {
-      stopScreen();
-      api("screen", { enabled: false }).catch(() => {});
-    };
-    await api("screen", { enabled: true });
-    interval.current = setInterval(() => captureFrame(), 15000);
-    await captureFrame(true);
-  }
   async function start() {
     setError("");
     setStarting(true);
     try {
-      // Invoke the browser picker directly within the button gesture.
-      const screenRequest = chooseScreen().then(
-        () => null,
-        (error) => error as Error,
-      );
-      const result = await api("capture", { enabled: true });
-      stateRef.current = result.state;
-      setState(result.state);
-      const screenError = await screenRequest;
-      if (screenError)
-        setError(
-          screenError.name === "NotAllowedError"
-            ? "画面の選択をキャンセルしました。文字起こしの取り込みは継続します。「画面を接続」から追加できます。"
-            : screenError.message,
+      if (state?.inputSource === "microphone") {
+        const { session } = await api("microphone/start", {});
+        microphone.current = await openMicrophone(
+          chunk => api("microphone/chunk", { ...chunk, session }),
+          error => { setError(error.message); microphone.current = null; void api("capture", { enabled: false }).catch(() => {}); },
         );
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setStarting(false);
-    }
+      }
+      const result = await api("capture", { enabled: true });
+      setState(result.state);
+    } catch (e) { await microphone.current?.cancel(); microphone.current = null; setError((e as Error).message); }
+    finally { setStarting(false); }
   }
   async function stop() {
+    setStarting(true);
     try {
-      stopScreen();
-      await api("screen", { enabled: false });
+      await microphone.current?.stop();
+      microphone.current = null;
       const result = await api("capture", { enabled: false });
-      stateRef.current = result.state;
       setState(result.state);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    } catch (e) { setError((e as Error).message); }
+    finally { setStarting(false); }
   }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -406,6 +311,8 @@ function App() {
     ? "再接続中"
     : !active
       ? "待機中"
+      : state?.inputSource === "microphone"
+        ? "PCマイクで文字起こし中"
       : !state?.extension
         ? "拡張機能が未接続"
         : !state.lastCaptionAt
@@ -450,22 +357,15 @@ function App() {
       setError((e as Error).message);
     }
   }
-  const screenAction = () =>
-    stream.current
-      ? captureFrame(true)
-      : chooseScreen().catch((e) =>
-          setError(
-            e.name === "NotAllowedError"
-              ? "画面の選択をキャンセルしました。"
-              : e.message,
-          ),
-        );
-  const time = (at: number) =>
-    new Date(at).toLocaleTimeString("ja-JP", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: "Asia/Kolkata",
-    });
+  async function screenAction() {
+    setFrameBusy(true);
+    setError("");
+    try { await api("frame/capture", {}); }
+    catch (e) { setError((e as Error).message); }
+    finally { setFrameBusy(false); }
+  }
+  const screenError = active && ["unreadable", "ambiguous"].includes(state?.screenHealth?.status || "") ? state?.screenHealth?.message : null;
+  const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   return (
     <div
       className={"app" + (resizing ? " resizing" : "")}
@@ -538,7 +438,13 @@ function App() {
           )}
         </div>
         <div className="global-connections">
-          {state?.teams && state.teams.length > 1 ? (
+          <label className="global-teams input-source">
+            <select aria-label="字幕の入力元" value={state?.inputSource || "teams"} disabled={!state || active || starting}
+              onChange={e => api("input", { source: e.target.value }).then(result => setState(result.state)).catch(e => setError(e.message))}>
+              <option value="teams">Teams字幕</option><option value="microphone">PCマイク</option>
+            </select>
+          </label>
+          {state?.inputSource === "microphone" ? null : state?.teams && state.teams.length > 1 ? (
             <label className="global-teams">
               <Icon name="teams" size={15} />
               <select
@@ -588,7 +494,7 @@ function App() {
           <span
             className={
               "global-status caption-status " +
-              (active && state?.extension && !stale ? "connected" : "warning")
+              (active && (state?.inputSource === "microphone" || state?.extension) && !stale ? "connected" : "warning")
             }
             title={
               captionStatus +
@@ -600,12 +506,14 @@ function App() {
             <span
               className={
                 "live-dot" +
-                (active && state?.extension && !stale ? " live" : "")
+                (active && (state?.inputSource === "microphone" || state?.extension) && !stale ? " live" : "")
               }
             />
             <span>
               {!active
                 ? "停止中"
+                : state?.inputSource === "microphone"
+                  ? (stale || !state.lastCaptionAt ? "音声待ち" : state.captionCount + " 件")
                 : !state?.extension
                   ? "字幕未接続"
                   : !state.lastCaptionAt
@@ -628,9 +536,9 @@ function App() {
           <button
             className="icon-button"
             onClick={screenAction}
-            disabled={!active || frameBusy || starting}
-            title={state?.screen ? "画面を取得" : "画面を接続"}
-            aria-label={state?.screen ? "画面を取得" : "画面を接続"}
+            disabled={!active || state?.inputSource === "microphone" || !state?.extension || state.selectedTab == null || !online || frameBusy || starting}
+            title={state?.screen ? "共有画面を取得" : state?.screenHealth?.message || "共有画面を取得"}
+            aria-label="画面を取得"
           >
             <Icon name="screen" size={17} />
           </button>
@@ -741,9 +649,9 @@ function App() {
             </>
           )}
         </main>
-        {(error || state?.ai.error || state?.translationError || state?.translator.error) && (
+        {(error || state?.ai.error || state?.translationError || state?.translator.error || screenError) && (
           <div className="error" role="alert">
-            {error || state?.ai.error || state?.translationError || state?.translator.error}
+            {error || state?.ai.error || state?.translationError || state?.translator.error || screenError}
             <button
               className="icon-button"
               onClick={() => setError("")}

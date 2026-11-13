@@ -57,11 +57,13 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
     status = { ready: true, auth: "chatgpt", model: "test" };
     prompts = [];
     threads = [];
+    images = [];
     counter = 0;
     summaryText = '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。';
     async start() {}
     async ask(prompt, options = {}) {
       this.prompts.push(prompt);
+      this.images.push(options.image);
       const thread = options.threadId || "thread-" + ++this.counter;
       this.threads.push(thread);
       options.onThread?.(thread);
@@ -84,7 +86,7 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
     port: 44318,
     ai,
     translator,
-    ocr: { close: async () => {} },
+    speech: { start: async () => {}, transcribe: async () => "Validation checks the data before saving.", close() {} },
   });
   app.http.listen(44318, "127.0.0.1");
   await once(app.http, "listening");
@@ -128,6 +130,22 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(app.state().captionCount, 0);
   await post("capture", { enabled: true });
+  const image = "data:image/jpeg;base64,ZnJhbWU=";
+  ws.send(JSON.stringify({ type: "shared-frame", tabId: 13, image }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(app.state().frame, null);
+  ws.send(JSON.stringify({ type: "screen-status", tabId: 12, status: "ready", width: 1920, height: 1080 }));
+  ws.send(JSON.stringify({ type: "shared-frame", tabId: 12, image }));
+  await wait(() => app.state().frame != null);
+  assert.equal(app.state().screen, true);
+  assert.equal(ai.prompts.length, 0);
+  ws.send(JSON.stringify({ type: "shared-frame", tabId: 12, image }));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(app.store.db.prepare("SELECT count(*) AS n FROM frames").get().n, 1);
+  let screenRequests = 0;
+  ws.on("message", (raw) => { if (JSON.parse(raw.toString()).type === "capture-frame") screenRequests++; });
+  assert.equal((await post("frame/capture", {})).status, 202);
+  await wait(() => screenRequests === 1);
   caption();
   await wait(() => app.state().captionCount === 1);
   await wait(() => app.state().captions[0].translation === "日本語訳です。");
@@ -140,6 +158,7 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   await wait(() => ai.prompts.length === 1);
   await app.understand();
   assert.equal(ai.prompts.length, 1);
+  assert.equal(ai.images[0], image);
   assert.equal(app.state().pendingWords, 0);
   assert.equal(app.state().captions[0].translation, "日本語訳です。");
   assert.match(app.state().summary,/^### 冪等な更新/m);
@@ -200,5 +219,19 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   const manualPayload = JSON.parse(ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1));
   assert.equal(manualPayload.request.question, "今何の話をしている？");
   assert.equal("recentCaptions" in manualPayload.request, false);
+  await post("input", { source: "microphone" });
+  assert.equal(app.state().frame, null);
+  const { session } = await (await post("microphone/start", {})).json();
+  await post("capture", { enabled: true });
+  caption();
+  const chunk = { session, sequence: 0, pcm: Buffer.alloc(64000).toString("base64"), overlap: 0, at: Date.now() };
+  assert.equal((await post("microphone/chunk", chunk)).status, 200);
+  await wait(() => app.state().captions.at(-1)?.translation != null);
+  assert.equal(app.state().captionSource, "microphone");
+  assert.equal(app.state().captionCount, 2);
+  assert.equal((await post("microphone/chunk", chunk)).status, 200);
+  assert.equal(app.state().captionCount, 2);
+  await post("capture", { enabled: false });
+  assert.equal((await post("microphone/chunk", { ...chunk, sequence: 1 })).status, 409);
   ws.close();
 });

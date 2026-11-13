@@ -1,12 +1,13 @@
 {
   "name": "fde-companion",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
   },
   "scripts": {
+    "setup:speech": "node scripts/setup-speech.mjs",
     "start": "node scripts/start.mjs",
     "dev": "node server/index.mjs --dev",
     "build": "tsc --noEmit && vite build",
@@ -14,14 +15,12 @@
     "check:ai": "node scripts/check-ai.mjs"
   },
   "dependencies": {
-    "@tesseract.js-data/eng": "^1.0.0",
     "express": "^5.1.0",
     "mermaid": "^12.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.0.0",
     "remark-gfm": "^4.0.1",
-    "tesseract.js": "^6.0.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

@@ -200,7 +200,7 @@ export class Store {
       .all(this.id, limit)
       .reverse();
   }
-  frame({ hash, image, ocr = "" }) {
+  frame({ hash, image }) {
     const previous = this.latestFrame();
     if (previous?.hash === hash) return previous;
     const row = {
@@ -208,7 +208,7 @@ export class Store {
       session: this.id,
       hash,
       image,
-      ocr,
+      ocr: "", // Retain the legacy database column for existing recordings.
       at: Date.now(),
       updated: Date.now(),
     };
@@ -224,15 +224,10 @@ export class Store {
       )
       .get(this.id);
   }
-  setOcr(id, text) {
-    this.db
-      .prepare("UPDATE frames SET ocr=?,updated=? WHERE id=? AND session=?")
-      .run(text.slice(0, 16000), Date.now(), id, this.id);
-  }
   frames(limit = 8) {
     return this.db
       .prepare(
-        "SELECT id,ocr,at,updated FROM frames WHERE session=? ORDER BY at DESC LIMIT ?",
+        "SELECT id,at,updated FROM frames WHERE session=? ORDER BY at DESC LIMIT ?",
       )
       .all(this.id, limit);
   }
@@ -323,7 +318,7 @@ export class Store {
         .reverse()
         .map(
           (f) =>
-            `[${new Date(f.at).toISOString()}] ${f.ocr || "(OCR処理中・画像を参照)"}`,
+            `[${new Date(f.at).toISOString()}] 共有画面の画像`,
         )
         .join("\n")
         .slice(-16000),
