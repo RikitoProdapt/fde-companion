@@ -460,10 +460,10 @@ function App() {
           <Icon name="wave" />
           <span>FDE Traning Companion</span>
         </div>
-        <details className="thread-menu lecture-menu" ref={lectureMenu}
+        <details className="lecture-menu" ref={lectureMenu}
           onToggle={e => { if (e.currentTarget.open) api("lectures").then(data => setLectures(data.lectures)).catch(e => setError(e.message)); else setEditingLecture(null); }}>
           <summary title="講義を切り替え" aria-label="講義を切り替え"><span className="current-lecture-name">{state?.lectureTitle || "講義"}</span><span className="lecture-chevron"><Icon name="chevron-down" size={16} /></span></summary>
-          <div className="thread-list lecture-list" role="menu" aria-label="講義履歴">
+          <div className="lecture-list" role="menu" aria-label="講義履歴">
             <button role="menuitem" className="lecture-new" disabled={changingLecture || starting || !online} onClick={() => changeLecture()}><Icon name="plus" size={15} />新しい講義</button>
             {lectures.map(lecture => <div key={lecture.id} className={"lecture-row" + (lecture.id === state?.sessionId ? " current" : "")}>
               {editingLecture === lecture.id ? <form className="lecture-rename" onSubmit={renameLecture}>
@@ -657,8 +657,9 @@ function App() {
 
         </main>
         {(error || state?.ai.error || state?.translationError || state?.translator.error || screenError) && (
-          <div className="error" role="alert">
-            {error || state?.ai.error || state?.translationError || state?.translator.error || screenError}
+          <div className="error error-notice" role="alert">
+            <Icon name="warning" size={14} />
+            <span>{error || state?.ai.error || state?.translationError || state?.translator.error || screenError}</span>
             <button
               className="icon-button"
               onClick={() => setError("")}
@@ -815,7 +816,10 @@ function App() {
             <p className="summary-pending">未生成</p>
           )}
           {state?.autoError && (
-            <p className="summary-error">{state.autoError}</p>
+            <div className="summary-error error-notice" role="alert">
+              <Icon name="warning" size={14} />
+              <span>{state.autoError}</span>
+            </div>
           )}
         </div>
         </div>
@@ -1008,6 +1012,7 @@ function SummaryContent({ value }: { value: string }) {
 }
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    warning: "M12 3 2 21h20L12 3Zm0 6v5m0 3v1",
     refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
     "layout-left": "M3 4h18v16H3zM16 4v16",
     "layout-equal": "M3 4h18v16H3zM12 4v16",
