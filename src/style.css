@@ -1047,7 +1047,10 @@ summary {
   flex-shrink: 0;
 }
 .lecture-menu { flex: 0 1 clamp(130px, 18vw, 220px); min-width: 110px; }
-.lecture-menu > summary { display: grid; grid-template-columns: minmax(0, 1fr) 12px; align-items: center; gap: 6px; cursor: pointer; font-size: 11px; color: var(--text-primary); text-align: left; padding: 4px 8px; border: 1px solid #7996c540; border-radius: 6px; background: #ffffff09; }
+.lecture-menu > summary { display: grid; grid-template-columns: minmax(0, 1fr) 20px; align-items: center; gap: 6px; min-height: 30px; cursor: pointer; font-size: 11px; color: var(--text-primary); text-align: left; padding: 4px 8px; border: 1px solid #7996c540; border-radius: 6px; background: #ffffff09; }
+.lecture-chevron { display: grid; place-items: center; width: 20px; height: 20px; align-self: center; justify-self: end; color: #d8d2dc; }
+.lecture-chevron svg { display: block; stroke-width: 2; }
+.lecture-menu[open] .lecture-chevron svg { transform: rotate(180deg); }
 .current-lecture-name { min-width: 0; line-height: 14px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lecture-menu > summary::-webkit-details-marker { display: none; }
 .lecture-menu .lecture-list { top: calc(100% + 7px); width: min(360px, calc(100vw - 24px)); max-width: none; max-height: min(460px, 70vh); padding: 6px; text-align: left; box-shadow: none; }

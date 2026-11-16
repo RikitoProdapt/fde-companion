@@ -462,7 +462,7 @@ function App() {
         </div>
         <details className="thread-menu lecture-menu" ref={lectureMenu}
           onToggle={e => { if (e.currentTarget.open) api("lectures").then(data => setLectures(data.lectures)).catch(e => setError(e.message)); else setEditingLecture(null); }}>
-          <summary title="講義を切り替え" aria-label="講義を切り替え"><span className="current-lecture-name">{state?.lectureTitle || "講義"}</span><span aria-hidden="true">⌄</span></summary>
+          <summary title="講義を切り替え" aria-label="講義を切り替え"><span className="current-lecture-name">{state?.lectureTitle || "講義"}</span><span className="lecture-chevron"><Icon name="chevron-down" size={16} /></span></summary>
           <div className="thread-list lecture-list" role="menu" aria-label="講義履歴">
             <button role="menuitem" className="lecture-new" disabled={changingLecture || starting || !online} onClick={() => changeLecture()}><Icon name="plus" size={15} />新しい講義</button>
             {lectures.map(lecture => <div key={lecture.id} className={"lecture-row" + (lecture.id === state?.sessionId ? " current" : "")}>
@@ -1018,6 +1018,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     "layout-right": "M3 4h18v16H3zM10 4v16",
     edit: "m15 4 5 5M4 20l4-1 12-12-4-4L4 15z",
     check: "m5 12 4 4 10-10",
+    "chevron-down": "m6 9 6 6 6-6",
     history: "M4 5v5h5M4 10a8 8 0 1 1 1 7m7-12v7l4 2",
     teams: "M3 7h8v12H3zM13 8h7v10h-7M5 3h4v2H5zM15 3h3v3h-3z",
     settings: "M4 7h16M4 17h16M8 4v6M16 14v6",
