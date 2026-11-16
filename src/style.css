@@ -6,6 +6,7 @@
   color: var(--text-primary);
   background: #080c12;
   --canvas: #080c12;
+  --window-radius: 20px;
   --panel: #25313e;
   --toolbar: #34445a;
   --answer: #37495c;
@@ -128,7 +129,7 @@ summary {
   box-shadow:
     inset 0 1px 0 #ffffff04,
     0 16px 40px #00000050;
-  border-radius: 20px;
+  border-radius: var(--window-radius);
   min-width: 0;
   min-height: 0;
 }
@@ -854,7 +855,7 @@ summary {
   overflow: hidden;
   border-color: var(--window-border);
   background: var(--summary-panel);
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--window-radius) var(--window-radius);
   box-shadow: none;
 }
 .right-tabs {
@@ -892,7 +893,7 @@ summary {
   color: var(--text-primary);
   background: var(--tab-face);
   border: 1px solid var(--tab-accent);
-  border-radius: 11px 11px 0 0;
+  border-radius: var(--window-radius) var(--window-radius) 0 0;
   transform: none;
   box-shadow: none;
   white-space: nowrap;
@@ -1881,13 +1882,13 @@ summary {
   }
 }
 @media (max-width: 700px) {
+  :root {
+    --window-radius: 15px;
+  }
   .app {
     margin: 6px;
     height: calc(100dvh - 12px);
     grid-template-columns: minmax(0, 1fr) 8px minmax(130px, 30vw);
-  }
-  .glass {
-    border-radius: 15px;
   }
   .pane-toolbar {
     padding: 0 9px;
