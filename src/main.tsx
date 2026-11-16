@@ -115,7 +115,8 @@ function App() {
     return Number.isFinite(saved) && saved >= 220 ? saved : 330;
   });
   const [resizing, setResizing] = useState(false);
-  const [tab, setTab] = useState<"chat" | "subtitles">("chat");
+  const [widthPreset, setWidthPreset] = useState<"questions" | "translation" | null>(null);
+  const [rightTab, setRightTab] = useState<"summary" | "subtitles">("summary");
   useEffect(() => {
     localStorage.setItem("fde:summary-width", String(sidebarWidth));
   }, [sidebarWidth]);
@@ -123,6 +124,8 @@ function App() {
     [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState(""),
     [error, setError] = useState("");
+  const [questionQuote, setQuestionQuote] = useState("");
+  const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number } | null>(null);
   const [sending, setSending] = useState(false),
     [starting, setStarting] = useState(false),
     [online, setOnline] = useState(true);
@@ -144,6 +147,31 @@ function App() {
   }, []);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const scrollBox = useRef<HTMLDivElement | null>(null);
+  const subtitleScroll = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const update = () => {
+      const selection = window.getSelection();
+      const root = subtitleScroll.current;
+      if (rightTab !== "subtitles" || !selection || selection.isCollapsed || !root?.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
+        setSelectionAction(null); return;
+      }
+      const element = (node: Node | null) => node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
+      if (!element(selection.anchorNode)?.closest(".subtitle-pair") || !element(selection.focusNode)?.closest(".subtitle-pair")) { setSelectionAction(null); return; }
+      const text = selection.toString().trim();
+      if (!text || text.length > 4000) { setSelectionAction(null); return; }
+      const caret = document.createRange();
+      caret.setStart(selection.focusNode!, selection.focusOffset);
+      caret.collapse(true);
+      const lineRects = [...selection.getRangeAt(0).getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+      const rect = [...caret.getClientRects()].find(rect => rect.height > 0) || lineRects.at(-1);
+      if (!rect) { setSelectionAction(null); return; }
+      setSelectionAction({ text, x: Math.max(8, Math.min(rect.left, window.innerWidth - 80)), y: Math.max(8, rect.top - 38) });
+    };
+    document.addEventListener("selectionchange", update);
+    window.addEventListener("resize", update);
+    update();
+    return () => { document.removeEventListener("selectionchange", update); window.removeEventListener("resize", update); };
+  }, [rightTab]);
   const scrollState = useRef<Record<"chat" | "subtitles", ScrollPosition>>({
     chat: { top: 0, follow: true, anchor: null },
     subtitles: { top: 0, follow: true, anchor: null },
@@ -238,22 +266,29 @@ function App() {
     };
   }, [api]);
   const lastMessage = messages.at(-1);
-  const scrollContent = tab === "chat"
-    ? `${lastMessage?.id}:${lastMessage?.text}`
-    : JSON.stringify(state?.captions.map((caption) => [caption.id, caption.text, caption.translation]));
+  const subtitleContent = JSON.stringify(state?.captions.map(caption => [caption.id, caption.text, caption.translation]));
   useLayoutEffect(() => {
     const el = scrollBox.current;
     if (!el) return;
-    const saved = scrollState.current[tab];
+    const saved = scrollState.current.chat;
+    el.scrollTop = saved.follow ? el.scrollHeight : saved.top;
+    saved.top = el.scrollTop;
+  }, [lastMessage?.id, lastMessage?.text]);
+  useLayoutEffect(() => {
+    const el = subtitleScroll.current;
+    if (!el || rightTab !== "subtitles") return;
+    const saved = scrollState.current.subtitles;
+    // Preserve the current selection while captions or translations update.
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
     if (saved.follow) el.scrollTop = el.scrollHeight;
-    else if (tab === "subtitles" && saved.anchor) {
+    else if (saved.anchor) {
       const row = el.querySelector<HTMLElement>(`[data-caption-id="${saved.anchor.id}"]`);
       if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor.offset;
-      else el.scrollTop = 0;
     } else el.scrollTop = saved.top;
     saved.top = el.scrollTop;
-    if (tab === "subtitles") saved.anchor = visibleCaptionAnchor(el);
-  }, [tab, scrollContent]);
+    saved.anchor = visibleCaptionAnchor(el);
+  }, [rightTab, subtitleContent]);
   useEffect(() => {
     const el = textarea.current;
     if (el) {
@@ -293,15 +328,18 @@ function App() {
     await sendQuestion(input, true);
   }
   async function sendQuestion(value: string, clearDraft = false) {
-    const text = value.trim();
-    if (!text || sending || !state || !online) return;
+    const question = value.trim();
+    const quote = questionQuote;
+    const text = quote ? quote.split("\n").map(line => "> " + line).join("\n") + "\n\n" + question : question;
+    if (!question || sending || !state || !online) return;
+    if (text.length > 6000) { setError("引用と質問を合わせて6000文字以内にしてください。"); return; }
     setSending(true);
     setError("");
     scrollState.current.chat.follow = true;
     try {
       await api("chat", { text });
-      if (clearDraft) setInput((draft) => draft.trim() === text ? "" : draft);
-      setTab("chat");
+      setQuestionQuote(current => current === quote ? "" : current);
+      if (clearDraft) setInput((draft) => draft.trim() === question ? "" : draft);
       textarea.current?.focus();
     } catch (e) {
       setError((e as Error).message);
@@ -324,18 +362,19 @@ function App() {
           : stale
             ? "字幕の更新待ち"
             : "講義を取り込み中";
-  const resizeTo = (width: number) =>
+  const resizeTo = (width: number) => {
+    setWidthPreset(null);
     setSidebarWidth(
       Math.max(
         220,
         Math.min(width, (layout.current?.clientWidth || 1000) - 360),
       ),
     );
+  };
   const newThread = () =>
     api("chat/new", {})
       .then(() => {
-        setTab("chat");
-        setError("");
+          setError("");
       })
       .catch((e) => setError(e.message));
   async function toggleHistory() {
@@ -355,7 +394,6 @@ function App() {
       scrollState.current.chat.follow = true;
       const data = await api("chats/select", { id });
       setMessages(data.messages);
-      setTab("chat");
       setHistoryOpen(false);
     } catch (e) {
       setError((e as Error).message);
@@ -377,8 +415,8 @@ function App() {
       setState(data.state);
       setMessages(data.messages);
       setInput("");
+      setQuestionQuote("");
       setHistoryOpen(false);
-      setTab("chat");
       scrollState.current = { chat: { top: 0, follow: true, anchor: null }, subtitles: { top: 0, follow: true, anchor: null } };
       if (lectureMenu.current) lectureMenu.current.open = false;
     } catch (e) { setError((e as Error).message); }
@@ -397,6 +435,10 @@ function App() {
           <Icon name="wave" />
           <span>Companion</span>
         </div>
+        <nav className="tabs width-presets" aria-label="表示幅のプリセット">
+          <button aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}>質問メイン</button>
+          <button aria-pressed={widthPreset === "translation"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.62); setWidthPreset("translation"); }}>翻訳メイン</button>
+        </nav>
         <details className="thread-menu lecture-menu" ref={lectureMenu}
           onToggle={e => { if (e.currentTarget.open) api("lectures").then(data => setLectures(data.lectures)).catch(e => setError(e.message)); }}>
           <summary title="講義を切り替え" aria-label="講義を切り替え">{state?.lectureTitle || "講義"}<span>⌄</span></summary>
@@ -409,19 +451,6 @@ function App() {
             </button>)}
           </div>
         </details>
-        <nav className="tabs" aria-label="表示切り替え">
-          <button aria-pressed={tab === "chat"} onClick={() => setTab("chat")}>
-            <Icon name="chat" size={15} />
-            質問
-          </button>
-          <button
-            aria-pressed={tab === "subtitles"}
-            onClick={() => setTab("subtitles")}
-          >
-            <Icon name="captions" size={15} />
-            原文・翻訳
-          </button>
-        </nav>
         <button
           className="icon-button"
           onClick={newThread}
@@ -593,58 +622,18 @@ function App() {
       <section className="chat-pane glass">
         <main
           className="conversation"
-          data-view={tab}
+          data-view="chat"
           ref={scrollBox}
           onScroll={() => {
             const el = scrollBox.current!;
-            if (el.scrollTop === scrollState.current[tab].top) return;
-            scrollState.current[tab] = {
+            if (el.scrollTop === scrollState.current.chat.top) return;
+            scrollState.current.chat = {
               top: el.scrollTop,
               follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 2,
-              anchor: tab === "subtitles" ? visibleCaptionAnchor(el) : null,
+              anchor: null,
             };
           }}
         >
-          {tab === "subtitles" ? (
-            <div className="subtitles">
-              {!state?.captions.length && (
-                <div className="empty-transcript">
-                  <Icon name="captions" size={30} />
-                  <p>字幕なし</p>
-                </div>
-              )}
-              {!!state?.captions.length && (
-                <div className="subtitle-labels">
-                  <span>
-                    <Icon name="captions" size={14} />
-                    原文
-                  </span>
-                  <span>
-                    <Icon name="translate" size={14} />
-                    日本語訳
-                  </span>
-                </div>
-              )}
-              {state?.captions.map((c) => (
-                <article className="subtitle-pair" key={c.id} data-caption-id={c.id}>
-                  <div lang="en">
-                    <p>
-                      <time className="caption-time">{time(c.at)}</time>
-                      {c.text}
-                    </p>
-                  </div>
-                  <div lang="ja">
-                    <p
-                      className={c.translation ? "" : "translation-pending"}
-                      title={c.translation ? undefined : "翻訳待ち"}
-                    >
-                      {c.translation || "—"}
-                    </p>
-                  </div>
-                </article>
-              ))}
-            </div>
-          ) : (
             <>
               <div className="message-list">
                 {messages.map((message) => (
@@ -679,7 +668,7 @@ function App() {
                 ))}
               </div>
             </>
-          )}
+
         </main>
         {(error || state?.ai.error || state?.translationError || state?.translator.error || screenError) && (
           <div className="error" role="alert">
@@ -693,7 +682,11 @@ function App() {
             </button>
           </div>
         )}
-        <div className="composer-wrap" hidden={tab === "subtitles"}>
+        <div className="composer-wrap">
+          {questionQuote && <div className="question-quote">
+            <p>{questionQuote}</p>
+            <button type="button" className="icon-button" aria-label="引用を外す" onClick={() => setQuestionQuote("")}><Icon name="close" size={13} /></button>
+          </div>}
           <div className="quick-send" role="group" aria-label="クイック送信">
             {QUICK_QUESTIONS.map((question) => (
               <button
@@ -724,7 +717,7 @@ function App() {
                   if (input.trim()) submit(e);
                 }
               }}
-              placeholder="質問を入力"
+              placeholder={questionQuote ? "この引用について質問" : "質問を入力"}
               aria-label="講義について質問"
               maxLength={6000}
             />
@@ -797,11 +790,15 @@ function App() {
         <span />
       </div>
       <aside className="summary-pane glass">
+        <div className="right-pane-heading">
+          <h2>{rightTab === "summary" ? "要約" : "原文・翻訳"}</h2>
+        <nav className="tabs right-tabs" aria-label="右ペインの表示">
+          <button className="summary-tab" aria-pressed={rightTab === "summary"} onClick={() => setRightTab("summary")}><Icon name="notes" size={14} />要約</button>
+          <button className="translation-tab" aria-pressed={rightTab === "subtitles"} onClick={() => setRightTab("subtitles")}><Icon name="translate" size={14} />原文・翻訳</button>
+        </nav>
+        </div>
+        <div className="summary-view" hidden={rightTab !== "summary"}>
         <header className="summary-toolbar">
-          <div className="summary-title">
-            <Icon name="notes" size={17} />
-            <h2>要約</h2>
-          </div>
           <div className="summary-update-meta">
             <span className="summary-updated-at">{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
             <span className="summary-word-count">{Math.min(state?.pendingWords || 0, 300)} / 300 語</span>
@@ -837,7 +834,64 @@ function App() {
             <p className="summary-error">{state.autoError}</p>
           )}
         </div>
+        </div>
+        <div className="translation-scroll" hidden={rightTab !== "subtitles"} ref={subtitleScroll}
+          onScroll={() => {
+            const el = subtitleScroll.current!;
+            if (el.scrollTop === scrollState.current.subtitles.top) return;
+            scrollState.current.subtitles = { top: el.scrollTop, follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 2, anchor: visibleCaptionAnchor(el) };
+            setSelectionAction(null);
+          }}>
+            <div className="subtitles">
+              {!state?.captions.length && (
+                <div className="empty-transcript">
+                  <Icon name="captions" size={30} />
+                  <p>字幕なし</p>
+                </div>
+              )}
+              {!!state?.captions.length && (
+                <div className="subtitle-labels">
+                  <span>
+                    <Icon name="captions" size={14} />
+                    原文
+                  </span>
+                  <span>
+                    <Icon name="translate" size={14} />
+                    日本語訳
+                  </span>
+                </div>
+              )}
+              {state?.captions.map((c) => (
+                <article className="subtitle-pair" key={c.id} data-caption-id={c.id}>
+                  <div lang="en">
+                    <p>
+                      <time className="caption-time">{time(c.at)}</time>
+                      {c.text}
+                    </p>
+                  </div>
+                  <div lang="ja">
+                    <p
+                      className={c.translation ? "" : "translation-pending"}
+                      title={c.translation ? undefined : "翻訳待ち"}
+                    >
+                      {c.translation || "—"}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+
+        </div>
       </aside>
+      {selectionAction && <button type="button" className="selection-question"
+        style={{ left: selectionAction.x, top: selectionAction.y }}
+        onPointerDown={event => event.preventDefault()}
+        onClick={() => {
+          setQuestionQuote(selectionAction.text);
+          setSelectionAction(null);
+          window.getSelection()?.removeAllRanges();
+          requestAnimationFrame(() => textarea.current?.focus());
+        }}><Icon name="chat" size={14} />引用</button>}
     </div>
   );
 }
