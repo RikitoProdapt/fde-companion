@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { MermaidDiagram } from "./MermaidDiagram.tsx";
 import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 import { openMicrophone } from "./microphone.ts";
@@ -639,7 +640,7 @@ function App() {
                       </small>
                       <div className="markdown">
                         {message.text ? (
-                          <MarkdownText text={message.text} streaming={state?.busy === "answer" && message.id === messages.at(-1)?.id} />
+                          <MarkdownText text={message.text} preserveLineBreaks={message.role === "user"} streaming={state?.busy === "answer" && message.id === messages.at(-1)?.id} />
                         ) : (
                           <p className="thinking">
                             <span />
@@ -901,7 +902,7 @@ function CollapsedQuote({ children }: { children?: React.ReactNode }) {
   );
 }
 
-const MarkdownText = React.memo(function MarkdownText({ text, streaming = false }: { text: string; streaming?: boolean }) {
+const MarkdownText = React.memo(function MarkdownText({ text, streaming = false, preserveLineBreaks = false }: { text: string; streaming?: boolean; preserveLineBreaks?: boolean }) {
   const components = useMemo<Components>(() => ({
     blockquote: ({ children }) => <CollapsedQuote>{children}</CollapsedQuote>,
     pre: ({ node, children, ...props }) => {
@@ -916,7 +917,7 @@ const MarkdownText = React.memo(function MarkdownText({ text, streaming = false 
   }), [streaming]);
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={preserveLineBreaks ? [remarkGfm, remarkBreaks] : [remarkGfm]}
       components={components}
     >
       {normalizeMarkdown(text)}
