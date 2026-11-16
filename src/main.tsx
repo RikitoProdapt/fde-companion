@@ -82,6 +82,9 @@ type AppState = {
 function App() {
   const [lectures, setLectures] = useState<{ id: string; title: string; created: number }[]>([]);
   const [changingLecture, setChangingLecture] = useState(false);
+  const [editingLecture, setEditingLecture] = useState<string | null>(null);
+  const [lectureNameDraft, setLectureNameDraft] = useState("");
+  const [renamingLecture, setRenamingLecture] = useState(false);
   const lectureMenu = useRef<HTMLDetailsElement | null>(null);
   const [chats, setChats] = useState<
     {
@@ -116,7 +119,7 @@ function App() {
     return Number.isFinite(saved) && saved >= 220 ? saved : 330;
   });
   const [resizing, setResizing] = useState(false);
-  const [widthPreset, setWidthPreset] = useState<"questions" | "translation" | null>(null);
+  const [widthPreset, setWidthPreset] = useState<"questions" | "balanced" | "translation" | null>(null);
   const [rightTab, setRightTab] = useState<"summary" | "subtitles">("summary");
   useEffect(() => {
     localStorage.setItem("fde:summary-width", String(sidebarWidth));
@@ -416,6 +419,18 @@ function App() {
     catch (e) { setError((e as Error).message); }
     finally { setFrameBusy(false); }
   }
+  async function renameLecture(event: React.FormEvent) {
+    event.preventDefault();
+    if (!editingLecture || !lectureNameDraft.trim() || renamingLecture) return;
+    setRenamingLecture(true);
+    try {
+      const data = await api("lectures/rename", { id: editingLecture, title: lectureNameDraft.trim() });
+      setState(data.state);
+      setLectures(data.lectures);
+      setEditingLecture(null);
+    } catch (e) { setError((e as Error).message); }
+    finally { setRenamingLecture(false); }
+  }
   async function changeLecture(id?: string) {
     setChangingLecture(true);
     setError("");
@@ -445,69 +460,34 @@ function App() {
           <Icon name="wave" />
           <span>FDE Traning Companion</span>
         </div>
-        <nav className="tabs width-presets" aria-label="表示幅のプリセット">
-          <button aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}>質問メイン</button>
-          <button aria-pressed={widthPreset === "translation"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.62); setWidthPreset("translation"); }}>翻訳メイン</button>
-        </nav>
         <details className="thread-menu lecture-menu" ref={lectureMenu}
-          onToggle={e => { if (e.currentTarget.open) api("lectures").then(data => setLectures(data.lectures)).catch(e => setError(e.message)); }}>
-          <summary title="講義を切り替え" aria-label="講義を切り替え">{state?.lectureTitle || "講義"}<span>⌄</span></summary>
-          <div className="thread-list" role="menu" aria-label="講義">
-            <button role="menuitem" disabled={changingLecture || starting || !online} onClick={() => changeLecture()}><span className="thread-title">＋ 新しい講義</span></button>
-            {lectures.map(lecture => <button role="menuitem" key={lecture.id} className={lecture.id === state?.sessionId ? "current" : ""}
-              disabled={changingLecture || starting || !online} onClick={() => changeLecture(lecture.id)}>
-              <span className="thread-title">{lecture.title}</span><time>{time(lecture.created)}</time>
-              {lecture.id === state?.sessionId && <span className="thread-selected">●</span>}
-            </button>)}
+          onToggle={e => { if (e.currentTarget.open) api("lectures").then(data => setLectures(data.lectures)).catch(e => setError(e.message)); else setEditingLecture(null); }}>
+          <summary title="講義を切り替え" aria-label="講義を切り替え"><span className="current-lecture-name">{state?.lectureTitle || "講義"}</span><span aria-hidden="true">⌄</span></summary>
+          <div className="thread-list lecture-list" role="menu" aria-label="講義履歴">
+            <button role="menuitem" className="lecture-new" disabled={changingLecture || starting || !online} onClick={() => changeLecture()}><Icon name="plus" size={15} />新しい講義</button>
+            {lectures.map(lecture => <div key={lecture.id} className={"lecture-row" + (lecture.id === state?.sessionId ? " current" : "")}>
+              {editingLecture === lecture.id ? <form className="lecture-rename" onSubmit={renameLecture}>
+                <input aria-label="講義名" autoFocus required maxLength={120} value={lectureNameDraft} onChange={e => setLectureNameDraft(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); setEditingLecture(null); } }} />
+                <button type="submit" className="icon-button" aria-label="講義名を保存" disabled={renamingLecture || !lectureNameDraft.trim() || !online}><Icon name="check" size={16} /></button>
+                <button type="button" className="icon-button" aria-label="名前変更をキャンセル" onClick={() => setEditingLecture(null)}><Icon name="close" size={14} /></button>
+              </form> : <>
+                <button role="menuitem" className="lecture-select" aria-current={lecture.id === state?.sessionId ? "true" : undefined}
+                  disabled={changingLecture || starting || !online} onClick={() => changeLecture(lecture.id)}>
+                  <span className="lecture-name">{lecture.title}</span>
+                  <time>{new Date(lecture.created).toLocaleDateString("ja-JP", { timeZone: "Asia/Kolkata" })} {time(lecture.created)}</time>
+                </button>
+                <button className="icon-button lecture-edit" aria-label={lecture.title + "の名前を変更"} title="講義名を変更"
+                  disabled={changingLecture || !online} onClick={() => { setEditingLecture(lecture.id); setLectureNameDraft(lecture.title); }}><Icon name="edit" size={15} /></button>
+              </>}
+            </div>)}
           </div>
         </details>
-        <button
-          className="icon-button"
-          onClick={newThread}
-          disabled={!state || !online}
-          title="新しいスレッド"
-          aria-label="新しいスレッド"
-        >
-          <Icon name="plus" size={18} />
-        </button>
-        <div className="thread-menu" ref={historyMenu}>
-          <button
-            className="icon-button"
-            aria-label="スレッド履歴"
-            title="スレッド履歴"
-            aria-expanded={historyOpen}
-            onClick={toggleHistory}
-          >
-            <Icon name="history" size={18} />
-          </button>
-          {historyOpen && (
-            <div className="thread-list" role="menu" aria-label="スレッド履歴">
-              {chats.map((chat) => (
-                <button
-                  key={chat.id}
-                  role="menuitem"
-                  className={chat.id === state?.chatId ? "current" : ""}
-                  onClick={() => selectThread(chat.id)}
-                >
-                  <span className="thread-title">{chat.title}</span>
-                  {chat.updated && (
-                    <time>
-                      {new Date(chat.updated).toLocaleDateString("ja-JP", {
-                        month: "numeric",
-                        day: "numeric",
-                        timeZone: "Asia/Kolkata",
-                      })}{" "}
-                      {time(chat.updated)}
-                    </time>
-                  )}
-                  {chat.id === state?.chatId && (
-                    <span className="thread-selected">●</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <nav className="tabs width-presets" aria-label="表示幅のプリセット">
+          <button title="質問を広く" aria-label="質問を広く" aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}><Icon name="layout-left" size={18} /></button>
+          <button title="左右を半分ずつ" aria-label="左右を半分ずつ" aria-pressed={widthPreset === "balanced"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.5); setWidthPreset("balanced"); }}><Icon name="layout-equal" size={18} /></button>
+          <button title="右ペインを広く" aria-label="右ペインを広く" aria-pressed={widthPreset === "translation"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.62); setWidthPreset("translation"); }}><Icon name="layout-right" size={18} /></button>
+        </nav>
         <div className="global-connections">
           <label className="global-teams input-source">
             <select aria-label="字幕の入力元" value={state?.inputSource || "teams"} disabled={!state || active || starting}
@@ -1033,6 +1013,11 @@ function SummaryContent({ value }: { value: string }) {
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
     refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
+    "layout-left": "M3 4h18v16H3zM16 4v16",
+    "layout-equal": "M3 4h18v16H3zM12 4v16",
+    "layout-right": "M3 4h18v16H3zM10 4v16",
+    edit: "m15 4 5 5M4 20l4-1 12-12-4-4L4 15z",
+    check: "m5 12 4 4 10-10",
     history: "M4 5v5h5M4 10a8 8 0 1 1 1 7m7-12v7l4 2",
     teams: "M3 7h8v12H3zM13 8h7v10h-7M5 3h4v2H5zM15 3h3v3h-3z",
     settings: "M4 7h16M4 17h16M8 4v6M16 14v6",

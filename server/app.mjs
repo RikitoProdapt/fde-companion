@@ -320,6 +320,15 @@ export async function createApp({
     next();
   });
   app.get("/api/lectures", (_req, res) => res.json({ lectures: store.sessions() }));
+  app.post("/api/lectures/rename", (req, res) => {
+    const { id, title } = req.body;
+    const name = typeof title === "string" ? title.replace(/\s+/g, " ").trim() : "";
+    if (typeof id !== "string" || !name || name.length > 120) return res.status(400).json({ error: "講義名は1〜120文字で入力してください。" });
+    const result = store.db.prepare("UPDATE sessions SET title=? WHERE id=?").run(name, id);
+    if (!result.changes) return res.status(404).json({ error: "講義が見つかりません。" });
+    update();
+    res.json({ state: state(), lectures: store.sessions() });
+  });
   async function switchLecture(req, res, create) {
     const id = req.body.id;
     if (!create && !store.sessions().some(row => row.id === id)) return res.status(404).json({ error: "講義が見つかりません。" });

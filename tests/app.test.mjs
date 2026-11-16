@@ -271,5 +271,11 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   caption();
   await wait(() => app.state().captions[0]?.text === captionText && app.state().captions[0]?.translation != null);
   assert.equal(translator.threads.at(-1), translationThread);
+  const renamed = await (await post("lectures/rename", { id: previousLecture, title: "  Day 14 pytest  " })).json();
+  assert.equal(renamed.state.lectureTitle, "Day 14 pytest");
+  assert.equal(renamed.state.sessionId, previousLecture);
+  assert.equal(renamed.state.captionCount, 2);
+  assert.equal(app.store.nativeThread(), previousThread);
+  assert.equal((await post("lectures/rename", { id: previousLecture, title: " " })).status, 400);
   ws.close();
 });
