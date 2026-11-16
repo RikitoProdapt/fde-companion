@@ -14,6 +14,7 @@ const QUICK_QUESTIONS = [
   { label: "今何やればいい？", text: "今何やればいい？" },
   { label: "直前の流れ", text: "少し前の説明までさかのぼって、どんな話から今の話題につながったのか、流れを整理して教えて" },
   { label: "英文を解説", text: "今の英文を解説して" },
+  { label: "講義全体", text: "この講義の受信済み原文全体をもとに、冒頭から現時点までを時系列で振り返ってください。要約しすぎず、話題のつながり、説明の内容、具体例、重要なコードを残してください。演習や課題があれば、目的、何を作った・試したか、手順、確認できた結果が分かるようにしてください。要所に根拠の英文を引用し、日本語で説明してください。" },
 ];
 
 type Message = {
@@ -642,6 +643,7 @@ function App() {
                         {message.role !== "user" && <span className="assistant-mark"><Icon name="wave" size={13} /></span>}
                         {message.role === "user" ? "あなた" : "Companion"}
                         <time>{time(message.at)}</time>
+                        {message.role === "assistant" && message.text && <CopyButton text={message.text} label="返答をコピー" className="message-copy" disabled={state?.busy === "answer" && message.id === messages.at(-1)?.id} />}
                       </small>
                       <div className="markdown">
                         {message.text ? (
@@ -907,16 +909,31 @@ function CollapsedQuote({ children }: { children?: React.ReactNode }) {
   );
 }
 
+function CopyButton({ text, label, className = "", disabled = false }: { text: string; label: string; className?: string; disabled?: boolean }) {
+  const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const title = status === "copied" ? "コピーしました" : status === "failed" ? "コピーできませんでした" : label;
+  return <button type="button" className={`icon-button copy-button ${className}`} aria-label={label} title={title} disabled={disabled}
+    onClick={async () => {
+      clearTimeout(timer.current);
+      try { await navigator.clipboard.writeText(text); setStatus("copied"); }
+      catch { setStatus("failed"); }
+      timer.current = setTimeout(() => setStatus("idle"), 1800);
+    }}><Icon name={status === "copied" ? "check" : status === "failed" ? "close" : "copy"} size={14} /></button>;
+}
+
 const MarkdownText = React.memo(function MarkdownText({ text, streaming = false, preserveLineBreaks = false }: { text: string; streaming?: boolean; preserveLineBreaks?: boolean }) {
   const components = useMemo<Components>(() => ({
     blockquote: ({ children }) => <CollapsedQuote>{children}</CollapsedQuote>,
     pre: ({ node, children, ...props }) => {
       const child = React.Children.toArray(children)[0];
-      if (React.isValidElement<{ className?: string; children?: React.ReactNode }>(child) &&
-        /\blanguage-(mermaid|mmd)\b/i.test(child.props.className || "")) {
-        return <MermaidDiagram source={String(child.props.children).trim()} streaming={streaming} />;
-      }
-      return <pre {...props}>{children}</pre>;
+      const code = React.isValidElement<{ className?: string; children?: React.ReactNode }>(child) ? String(child.props.children ?? "") : "";
+      const diagram = React.isValidElement<{ className?: string }>(child) && /\blanguage-(mermaid|mmd)\b/i.test(child.props.className || "");
+      return <div className={`code-block${diagram ? " diagram-block" : ""}`}>
+        <CopyButton text={code} label={diagram ? "図のコードをコピー" : "コードをコピー"} disabled={streaming || !code} />
+        {diagram ? <MermaidDiagram source={code.trim()} streaming={streaming} /> : <pre {...props}>{children}</pre>}
+      </div>;
     },
     table: ({ node, ...props }) => <div className="table-scroll"><table {...props} /></div>,
   }), [streaming]);
@@ -1018,6 +1035,7 @@ function SummaryContent({ value }: { value: string }) {
 }
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    copy: "M9 8h11v13H9zM15 8V3H4v13h5",
     warning: "M12 3 2 21h20L12 3Zm0 6v5m0 3v1",
     refresh: "M20 7v5h-5M4 17v-5h5m11 0a8 8 0 0 0-14-5M4 12a8 8 0 0 0 14 5",
     "layout-left": "M3 4h18v16H3zM16 4v16",

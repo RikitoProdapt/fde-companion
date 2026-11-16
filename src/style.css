@@ -126,6 +126,18 @@ summary {
   color: var(--mint);
   background: #74dfb50d;
 }
+.icon-button.copy-button {
+  width: var(--control-size-small);
+  height: var(--control-size-small);
+  color: var(--text-quote);
+  background: var(--quote-surface);
+  border: 1px solid #ffffff26;
+  border-radius: 6px;
+}
+.copy-button:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: #ffffff16;
+}
 /* Application layout */
 .app {
   height: calc(100dvh - 24px);
@@ -586,6 +598,9 @@ select:focus-visible,
   line-height: 1.5;
   margin: 7px 0 8px;
 }
+.message-copy {
+  margin-left: auto;
+}
 .message time {
   color: var(--text-muted);
   font-size: 9px;
@@ -870,6 +885,26 @@ select:focus-visible,
   border: 0;
   background: none;
   line-height: 1.55;
+}
+.code-block {
+  position: relative;
+  margin: 10px 0;
+}
+.code-block > .copy-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+}
+.code-block > pre,
+.code-block > .mermaid-diagram {
+  margin: 0;
+}
+.code-block > pre {
+  padding-right: 44px;
+}
+.diagram-block > .mermaid-diagram {
+  padding-top: 38px;
 }
 .markdown a {
   color: var(--text-link);
