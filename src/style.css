@@ -384,6 +384,7 @@ summary {
 }
 /* Conversation messages */
 .message-list {
+  --message-offset: clamp(8px, 2cqw, 16px);
   width: 100%;
   max-width: none;
   margin: auto;
@@ -395,6 +396,9 @@ summary {
   line-height: var(--body-leading);
   margin-bottom: 20px;
   overflow-wrap: anywhere;
+}
+.message.assistant {
+  margin-right: var(--message-offset);
 }
 .assistant-mark {
   width: 22px;
@@ -587,12 +591,12 @@ summary {
 }
 .message.user {
   justify-content: flex-end;
-  margin-left: 0;
+  margin-left: var(--message-offset);
   margin-bottom: 22px;
 }
 .message.user .message-content {
   flex: 0 1 auto;
-  max-width: 90%;
+  max-width: 100%;
   border-radius: 14px 14px 4px 14px;
   padding: 12px 14px;
   background: linear-gradient(135deg, #ffffff05, transparent), var(--question);
@@ -1976,7 +1980,7 @@ summary {
     width: 22px;
   }
   .message.user {
-    margin-left: 0;
+    margin-left: var(--message-offset);
   }
   .message.user .message-content {
     padding: 11px 13px;
