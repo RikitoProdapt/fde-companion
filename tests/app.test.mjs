@@ -226,6 +226,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal(app.store.messages().filter((m) => m.role === "user").length, 2);
   assert.equal(app.state().captionCount, 2);
   await post("capture", { enabled: false });
+  const previousSummary = app.state().summary;
   ai.summaryText = '現在はAPIの冪等性を説明しています。\n\n> An idempotent API produces the same result.\n\n同じ操作を繰り返しても結果が変わらないという意味です。';
   const manual = await post("summary", {});
   assert.equal(manual.status, 202);
@@ -233,7 +234,8 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal(app.state().summary, ai.summaryText);
   assert.equal(ai.threads.at(-1), previousThread);
   const manualPayload = JSON.parse(ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1));
-  assert.equal(manualPayload.request.question, "今何の話をしている？");
+  assert.equal(manualPayload.request.question, "現在の項目を、その説明の最初から現時点まで整理して教えて。");
+  assert.equal(manualPayload.request.previousSummary, previousSummary);
   assert.equal("recentCaptions" in manualPayload.request, false);
   await post("input", { source: "microphone" });
   assert.equal(app.state().frame, null);

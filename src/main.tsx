@@ -795,7 +795,7 @@ function App() {
           </div>
           <button
             className="summary-create"
-            title="今何の話をしているか更新"
+            title="現在の項目を最初から整理して更新"
             aria-label={state?.busy === "summary" ? "要約を更新中" : "要約を更新"}
             aria-busy={state?.busy === "summary"}
             disabled={!state?.captionCount || !!state?.busy || !online}

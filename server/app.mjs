@@ -18,7 +18,7 @@ const ANALYSIS_SCHEMA = {
   properties: {
     summary: {
       type: "string",
-      description: "右欄に表示する講義内容のMarkdown",
+      description: "現在の項目の冒頭から現時点までを整理したMarkdown。独立した新項目へ移ったらその項目の説明に切り替える。",
     },
   },
 };
@@ -254,8 +254,9 @@ export async function createApp({
       const result = await lectureTurn(
         {
           type: "summary",
-          question: "今何の話をしている？",
+          question: "現在の項目を、その説明の最初から現時点まで整理して教えて。",
           instruction: SUMMARY_INSTRUCTION,
+          previousSummary: store.session().summary || null,
         },
         { signal: abort.signal, outputSchema: ANALYSIS_SCHEMA },
       );
