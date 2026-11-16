@@ -30,10 +30,9 @@ type ScrollPosition = {
 
 function visibleCaptionAnchor(el: HTMLDivElement): ScrollPosition["anchor"] {
   const top = el.getBoundingClientRect().top;
-  const cutoff = top + (el.querySelector<HTMLElement>(".subtitle-labels")?.offsetHeight || 0);
   for (const row of el.querySelectorAll<HTMLElement>(".subtitle-pair")) {
     const rect = row.getBoundingClientRect();
-    if (rect.bottom > cutoff && row.dataset.captionId)
+    if (rect.bottom > top && row.dataset.captionId)
       return { id: row.dataset.captionId, offset: rect.top - top };
   }
   return null;
@@ -820,7 +819,14 @@ function App() {
           )}
         </div>
         </div>
-        <div className="translation-scroll pane-scroll" hidden={rightTab !== "subtitles"} ref={subtitleScroll}
+        <div className="translation-view" hidden={rightTab !== "subtitles"}>
+          {!!state?.captions.length && (
+            <div className="subtitle-labels">
+              <span><Icon name="captions" size={14} />原文</span>
+              <span><Icon name="translate" size={14} />日本語訳</span>
+            </div>
+          )}
+        <div className="translation-scroll pane-scroll" ref={subtitleScroll}
           onScroll={() => {
             const el = subtitleScroll.current!;
             if (el.scrollTop === scrollState.current.subtitles.top) return;
@@ -832,18 +838,6 @@ function App() {
                 <div className="empty-transcript">
                   <Icon name="captions" size={30} />
                   <p>字幕なし</p>
-                </div>
-              )}
-              {!!state?.captions.length && (
-                <div className="subtitle-labels">
-                  <span>
-                    <Icon name="captions" size={14} />
-                    原文
-                  </span>
-                  <span>
-                    <Icon name="translate" size={14} />
-                    日本語訳
-                  </span>
                 </div>
               )}
               {state?.captions.map((c) => (
@@ -866,6 +860,7 @@ function App() {
               ))}
             </div>
 
+        </div>
         </div>
         </div>
       </aside>

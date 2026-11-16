@@ -854,7 +854,7 @@ summary {
   overflow: hidden;
   border-color: var(--window-border);
   background: var(--summary-panel);
-  border-radius: 14px;
+  border-radius: 0 0 14px 14px;
   box-shadow: none;
 }
 .right-tabs {
@@ -914,7 +914,8 @@ summary {
 .right-tabs button:hover {
   color: var(--text-primary);
 }
-.summary-view {
+.summary-view,
+.translation-view {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -922,22 +923,22 @@ summary {
   overflow: hidden;
 }
 .summary-view[hidden],
-.translation-scroll[hidden] {
+.translation-view[hidden] {
   display: none;
 }
 .translation-scroll {
   overflow-anchor: none;
   padding: 0 14px 12px;
 }
-.translation-scroll .subtitle-labels {
+.translation-view .subtitle-labels {
   background: var(--summary-panel);
-  margin-inline: -14px;
   padding: 8px 14px;
-  border-bottom: 1px solid color-mix(in srgb, var(--window-border) 50%, transparent);
+  border-bottom: 1px solid var(--window-border);
+  flex-shrink: 0;
   font-weight: 650;
   display: grid;
 }
-.translation-scroll .subtitle-labels,
+.translation-view .subtitle-labels,
 .translation-scroll .subtitle-pair {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 12px;
@@ -950,12 +951,12 @@ summary {
   white-space: nowrap;
 }
 @container (max-width: 480px) {
-  .translation-scroll .subtitle-labels,
+  .translation-view .subtitle-labels,
   .translation-scroll .subtitle-pair {
     grid-template-columns: minmax(0, 1fr);
     gap: 3px;
   }
-  .translation-scroll .subtitle-labels {
+  .translation-view .subtitle-labels {
     display: none;
   }
 }
@@ -1190,15 +1191,9 @@ summary {
   gap: 18px;
 }
 .subtitle-labels {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--panel);
   font-size: 11px;
   letter-spacing: 1.4px;
   color: #e9e9e9;
-  padding: 10px 0;
-  border-bottom: 1px solid #ffffff08;
 }
 .subtitle-labels > span:last-child {
   color: var(--violet);
