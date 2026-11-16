@@ -17,7 +17,7 @@ application.http.once("error", (error) => {
   process.exit(1);
 });
 application.http.listen(4318, "127.0.0.1", () => {
-  console.log("Lecture Companion → http://127.0.0.1:4318");
+  console.log("FDE Traning Companion → http://127.0.0.1:4318");
   application.startAi();
 });
 for (const signal of ["SIGINT", "SIGTERM"])

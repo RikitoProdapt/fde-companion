@@ -103,7 +103,7 @@ export class Codex extends EventEmitter {
       await this.rpc("initialize", {
         clientInfo: {
           name: "fde_companion",
-          title: "FDE Lecture Companion",
+          title: "FDE Traning Companion",
           version: "1.1.0",
         },
         capabilities: { experimentalApi: true },
@@ -168,7 +168,7 @@ export class Codex extends EventEmitter {
         id: message.id,
         error: {
           code: -32601,
-          message: "Tools and approvals are disabled in Lecture Companion.",
+          message: "Tools and approvals are disabled in FDE Traning Companion.",
         },
       });
       return;

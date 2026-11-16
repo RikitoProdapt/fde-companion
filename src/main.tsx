@@ -441,9 +441,9 @@ function App() {
       style={{ "--summary-width": sidebarWidth + "px" } as React.CSSProperties}
     >
       <header className="global-toolbar glass" aria-label="講義の接続と操作">
-        <div className="workspace-brand" title="Lecture Companion">
+        <div className="workspace-brand" title="FDE Traning Companion">
           <Icon name="wave" />
-          <span>Companion</span>
+          <span>FDE Traning Companion</span>
         </div>
         <nav className="tabs width-presets" aria-label="表示幅のプリセット">
           <button aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}>質問メイン</button>

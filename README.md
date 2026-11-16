@@ -1,4 +1,4 @@
-# Lecture Companion — MVP
+# FDE Traning Companion — MVP
 
 英語の講義に並走するローカルアプリです。
 
