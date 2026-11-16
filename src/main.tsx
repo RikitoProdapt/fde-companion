@@ -120,7 +120,7 @@ function App() {
   });
   const [resizing, setResizing] = useState(false);
   const [widthPreset, setWidthPreset] = useState<"questions" | "balanced" | "translation" | null>(null);
-  const [rightTab, setRightTab] = useState<"summary" | "subtitles">("summary");
+  const [rightTab, setRightTab] = useState<"summary" | "subtitles">("subtitles");
   useEffect(() => {
     localStorage.setItem("fde:summary-width", String(sidebarWidth));
   }, [sidebarWidth]);

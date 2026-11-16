@@ -927,7 +927,11 @@ summary {
   padding: 0 14px 12px;
 }
 .translation-scroll .subtitle-labels {
-  background: var(--summary-panel);
+  background: color-mix(in srgb, var(--summary-panel) 80%, #000);
+  margin-inline: -6px;
+  padding: 8px 6px;
+  border-radius: 6px;
+  font-weight: 650;
   display: grid;
 }
 .translation-scroll .subtitle-labels,
