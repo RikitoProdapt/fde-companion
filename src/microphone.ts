@@ -28,7 +28,13 @@ export async function openMicrophone(send: (chunk: { pcm: string; overlap: numbe
       const chunk = { pcm: btoa(binary), overlap, at: startedAt + at * 1000, sequence: sequence++ };
       queue = queue.then(async () => { if (!stopped) await send(chunk); }).catch(error => { void stop(); onError(error); }).finally(() => { queued--; });
     };
-    await context.resume();
+    let resumeTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        context.resume(),
+        new Promise<never>((_, reject) => { resumeTimer = setTimeout(() => reject(new Error("ブラウザがマイクの自動開始を許可しませんでした。「開始」を押してください。")), 1500); }),
+      ]);
+    } finally { clearTimeout(resumeTimer); }
     return { stop: async () => {
       // Flush the final partial utterance before releasing the microphone.
       node.port.postMessage("flush");

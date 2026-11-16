@@ -141,16 +141,21 @@ function App() {
     [now, setNow] = useState(Date.now());
   const token = useRef("");
   const microphone = useRef<Awaited<ReturnType<typeof openMicrophone>> | null>(null);
+  const autoStartAttempted = useRef(false);
+  const pageActive = useRef(true);
   useEffect(() => () => { void microphone.current?.cancel(); }, []);
   useEffect(() => {
     const release = () => {
+      pageActive.current = false;
       if (!microphone.current) return;
       void microphone.current.cancel();
       void fetch("/api/capture", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Local-Token": token.current }, body: JSON.stringify({ enabled: false }) });
       microphone.current = null;
     };
     window.addEventListener("pagehide", release);
-    return () => window.removeEventListener("pagehide", release);
+    const restore = () => { pageActive.current = true; };
+    window.addEventListener("pageshow", restore);
+    return () => { pageActive.current = false; window.removeEventListener("pagehide", release); window.removeEventListener("pageshow", restore); };
   }, []);
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const scrollBox = useRef<HTMLDivElement | null>(null);
@@ -316,14 +321,23 @@ function App() {
     }
   }, [input]);
 
+  useEffect(() => {
+    if (!state || autoStartAttempted.current) return;
+    autoStartAttempted.current = true;
+    if (!state.capture) void start();
+  }, [state?.capture, state?.inputSource]);
+
   async function beginCapture(source: AppState["inputSource"]) {
     try {
       if (source === "microphone") {
         const { session } = await api("microphone/start", {});
-        microphone.current = await openMicrophone(
+        if (!pageActive.current) return;
+        const recording = await openMicrophone(
           chunk => api("microphone/chunk", { ...chunk, session }),
           error => { setError(error.message); microphone.current = null; void api("capture", { enabled: false }).catch(() => {}); },
         );
+        if (!pageActive.current) { await recording.cancel(); return; }
+        microphone.current = recording;
       }
       const result = await api("capture", { enabled: true });
       setState(result.state);
