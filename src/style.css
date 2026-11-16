@@ -784,6 +784,7 @@ summary {
 .summary-view[hidden], .translation-scroll[hidden] { display: none; }
 .summary-view .summary-toolbar { grid-template-columns: minmax(0, 1fr) 24px; grid-template-rows: 12px 6px; align-items: center; gap: 4px 9px; padding: 9px 14px; }
 .summary-view .summary-update-meta { grid-column: 1; justify-content: flex-start; }
+.summary-view .summary-updated-at { order: 1; margin-left: auto; white-space: nowrap; }
 .summary-view .summary-create { grid-column: 2; grid-row: 1 / span 2; width: 24px; height: 24px; box-shadow: none; }
 .summary-view .summary-toolbar > .word-progress { grid-column: 1; grid-row: 2; }
 .translation-scroll { flex: 1; min-height: 0; overflow: auto; overflow-anchor: none; padding: 0 14px 12px; }
