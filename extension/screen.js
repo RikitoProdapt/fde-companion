@@ -2,14 +2,12 @@
   // Read existing shared-video pixels only. Never play, pause, capture audio, or modify Teams.
   const retained = globalThis.__fdeSharedScreen?.state;
   const state = retained || { video: null, dimensions: "", pixels: null, mini: document.createElement("canvas") };
-  state.mini.width = 96;
-  state.mini.height = 54;
 
   function isSharedVideo(video) {
     for (let node = video, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
       if (node === document.body || node === document.documentElement) break;
-      const marker = ["id", "data-tid", "data-testid", "aria-label", "class"].map((key) => node.getAttribute(key) || "").join(" ");
-      if (/(?:screen[-_ ]?shar|screenshar|shar(?:ed|ing)[-_ ]?(?:screen|content|video)|共有画面|画面共有|共有コンテンツ)/i.test(marker) &&
+      const shared = (node.getAttribute("data-tid") === "calling-stream" && node.getAttribute("data-type") === "screen-sharing") || node.getAttribute("data-stream-type") === "ScreenSharing";
+      if (shared &&
         (node === video || node.querySelectorAll("video").length === 1)) return true;
     }
     return false;
@@ -25,28 +23,52 @@
     if (unique.length !== 1) return { status: "ambiguous", message: "共有映像を一意に特定できません。共有画面を表示してください。" };
     const video = unique[0];
     try {
-      const ctx = state.mini.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(video, 0, 0, 96, 54);
-      const pixels = ctx.getImageData(0, 0, 96, 54).data;
-      const dimensions = video.videoWidth + ":" + video.videoHeight;
-      let difference = 255;
-      if (state.video === video && state.dimensions === dimensions && state.pixels) {
-        let total = 0;
-        for (let i = 0; i < pixels.length; i += 4)
-          total += Math.abs(pixels[i] - state.pixels[i]) + Math.abs(pixels[i + 1] - state.pixels[i + 1]) + Math.abs(pixels[i + 2] - state.pixels[i + 2]);
-        difference = total / (96 * 54 * 3);
+      const width = video.videoWidth, height = video.videoHeight;
+      if (state.mini.width !== width || state.mini.height !== height) {
+        state.mini.width = width;
+        state.mini.height = height;
       }
+      const ctx = state.mini.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(video, 0, 0, width, height);
+      const pixels = ctx.getImageData(0, 0, width, height).data;
+      const dimensions = video.videoWidth + ":" + video.videoHeight;
+      const initial = state.video !== video || state.dimensions !== dimensions || state.pixels?.length !== pixels.length;
+      let changedPixels = 0;
+      let persistentPixels = 0, sampleChanges = 0;
+      const previous = state.previousPixels?.length === pixels.length ? state.previousPixels : null;
+      if (!initial) {
+        for (let i = 0; i < pixels.length; i += 4) {
+          const changed = Math.max(Math.abs(pixels[i] - state.pixels[i]), Math.abs(pixels[i + 1] - state.pixels[i + 1]), Math.abs(pixels[i + 2] - state.pixels[i + 2])) >= 24;
+          if (changed) changedPixels++;
+          if (previous) {
+            const moving = Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]), Math.abs(pixels[i + 2] - previous[i + 2])) >= 24;
+            if (moving) sampleChanges++;
+            if (changed && !moving) persistentPixels++;
+          }
+        }
+      } else if (previous) {
+        for (let i = 0; i < pixels.length; i += 4)
+          if (Math.max(Math.abs(pixels[i] - previous[i]), Math.abs(pixels[i + 1] - previous[i + 1]), Math.abs(pixels[i + 2] - previous[i + 2])) >= 24) sampleChanges++;
+      }
+      const now = performance.now();
+      const major = initial || changedPixels / (width * height) > 0.2;
+      if (major && (!previous || sampleChanges / (width * height) > 0.01 || state.settlingSince == null)) state.settlingSince = now;
+      if (!major) state.settlingSince = null;
+      const settled = major && now - state.settlingSince >= 1500;
+      state.previousPixels = new Uint8ClampedArray(pixels);
       const result = { status: "ready", width: video.videoWidth, height: video.videoHeight };
-      if (force || difference >= 2.3) {
+      if (force || settled || (!major && persistentPixels >= 24)) {
         const canvas = document.createElement("canvas");
         const scale = Math.min(1, 1600 / video.videoWidth, 1000 / video.videoHeight);
         canvas.width = Math.round(video.videoWidth * scale);
         canvas.height = Math.round(video.videoHeight * scale);
         canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
-        result.image = canvas.toDataURL("image/jpeg", 0.86);
+        result.image = canvas.toDataURL("image/jpeg", 0.92);
+        result.change = { reason: force ? "manual" : initial ? "initial-settled" : major ? "scene-settled" : "persistent-pixels", changedPixels, persistentPixels, sampleChanges, settleMs: major ? Math.round(now - state.settlingSince) : 0, pixelThreshold: 24, requiredPixels: 24, sourceWidth: width, sourceHeight: height };
         state.video = video;
         state.dimensions = dimensions;
         state.pixels = new Uint8ClampedArray(pixels);
+        state.settlingSince = null;
       }
       result.elapsedMs = Math.round((performance.now() - started) * 10) / 10;
       return result;

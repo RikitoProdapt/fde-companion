@@ -210,7 +210,7 @@ export async function createApp({
     { chatId = store.chatId, signal, onDelta, outputSchema, userId } = {},
   ) {
     const captions = store.lectureDelta(chatId),
-      frame = latestSharedFrame();
+      frame = screen ? latestSharedFrame() : null;
     const nativeThread = store.nativeThread(chatId),
       newFrame = frame && frame.id !== store.meta("frame:" + chatId);
     const history = nativeThread
@@ -218,7 +218,7 @@ export async function createApp({
       : store
           .messages(1000)
           .filter((m) => m.id !== userId && m.role !== "system" && m.text);
-    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: newFrame ? { at: frame.at } : null }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
+    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: { status: screen ? "shared" : capture ? (screenHealth?.status || "waiting") : "stopped", updated: !!newFrame, at: frame?.at || null } }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
     const result = await ai.ask(
       prompt, {
       threadId: nativeThread,

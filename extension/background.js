@@ -40,13 +40,13 @@ async function captureSharedScreen(force = false) {
     const result = ready.length === 1 ? ready[0] : ready.length > 1
       ? { status: "ambiguous", message: "複数の共有映像が検出されました。" }
       : results.find((result) => result.status === "unreadable" || result.status === "ambiguous") || { status: "not-found", message: "共有画面待ち" };
-    const { image, elapsedMs, ...health } = result;
+    const { image, elapsedMs, change, ...health } = result;
     const signature = JSON.stringify(health);
     if (signature !== screenStatus || force) {
       transport.send(JSON.stringify({ type: "screen-status", tabId, ...health, elapsedMs }));
       screenStatus = signature;
     }
-    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image }));
+    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image, change, elapsedMs }));
   } catch {
     // A tab that is closing or changing frame structure will be retried next second.
   } finally {
@@ -107,7 +107,7 @@ async function applyConfig() {
         });
       }
       await chrome.tabs.sendMessage(tab.id, message);
-      if (message.enabled && !screenCandidates.has(tab.id)) {
+      if (message.enabled) {
         const frames = await chrome.scripting.executeScript({
           target: { tabId: tab.id, allFrames: true }, world: "MAIN",
           func: () => [...document.querySelectorAll("video")].map((video) => {
