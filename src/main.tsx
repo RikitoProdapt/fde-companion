@@ -11,6 +11,7 @@ import { openMicrophone } from "./microphone.ts";
 const QUICK_QUESTIONS = [
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
   { label: "今の話題", text: "今何の話してる？" },
+  { label: "今何やればいい？", text: "今何やればいい？" },
   { label: "直前の流れ", text: "少し前の説明までさかのぼって、どんな話から今の話題につながったのか、流れを整理して教えて" },
   { label: "英文を解説", text: "今の英文を解説して" },
 ];
