@@ -3,6 +3,8 @@ import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFile } from "node:fs/promises";
+import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { Store } from "./store.mjs";
 import { Codex } from "./codex.mjs";
@@ -167,11 +169,18 @@ export async function createApp({
     queue = result.catch(() => {});
     return result;
   }
+  function queueTranslation(row) {
+    translationPending.set(row.id, { ...row, queuedAt: performance.now() });
+  }
   function translatePending() {
     if (translationJob || closing || !translationPending.size) return;
     translationJob = (async () => {
       while (!closing && translationPending.size) {
-        const captions = [...translationPending.values()];
+        const started = performance.now();
+        const pending = [...translationPending.values()];
+        const captions = pending.map(({ id, text }) => ({ id, text }));
+        const queueWaitMs = Math.round(started - Math.min(...pending.map(row => row.queuedAt)));
+        let timing = null, receivedAt = null, published = false;
         const epoch = generation;
         const lectureId = store.id;
         const threadKey = "translation-thread:" + lectureId;
@@ -187,8 +196,9 @@ export async function createApp({
         try {
           const result = await translator.ask(
             `講義原文の更新です。contextは文脈の更新、captionsは今回の翻訳対象です。captionsの全idだけをtranslationsに含めてください。\n${JSON.stringify({ context, captions })}`,
-            { outputSchema: TRANSLATION_SCHEMA, threadId, onThread: id => store.meta(threadKey, id) },
+            { outputSchema: TRANSLATION_SCHEMA, threadId, onThread: id => store.meta(threadKey, id), onTiming: record => { timing = record; } },
           );
+          receivedAt = performance.now();
           if (closing) return;
           const data = JSON.parse(result);
           if (!Array.isArray(data.translations) || data.translations.length !== captions.length ||
@@ -197,12 +207,17 @@ export async function createApp({
             throw new Error("翻訳の応答形式を確認できませんでした。");
           store.saveTranslations(captions, data.translations);
           store.delivered(delta, deliveryKey);
-          if (epoch === generation) translationError = null;
+          if (epoch === generation) { translationError = null; published = true; }
         } catch (error) {
           if (closing) return;
           if (epoch === generation) translationError = error.message;
+        } finally {
+          update();
+          const finished = performance.now();
+          const record = { ...(timing || { at: new Date().toISOString() }), captionCount: captions.length, contextCount: context.length, queueWaitMs, serverTotalMs: Math.round(finished - started), parseSavePublishMs: receivedAt === null ? null : Math.round(finished - receivedAt), published };
+          try { await appendFile(join(dataDir, "translation-timing.jsonl"), JSON.stringify(record) + "\n", "utf8"); }
+          catch { console.warn("翻訳の時間計測ログを書き込めませんでした。"); }
         }
-        update();
       }
     })().finally(() => { translationJob = null; });
   }
@@ -440,7 +455,7 @@ export async function createApp({
           const key = `mic:${session}:${sequence}`;
           store.caption({ key, text, at });
           const row = store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
-          translationPending.set(row.id, row);
+          queueTranslation(row);
           translatePending();
           enqueue(understand);
           lastCaptionAt = Date.now();
@@ -719,11 +734,11 @@ export async function createApp({
             // latest utterance out of translation until a subsequent ID arrives.
             if (previousHead && previousHead.id !== head?.id) {
               const completed = store.db.prepare("SELECT id,text FROM captions WHERE id=? AND session=?").get(previousHead.id, store.id);
-              if (completed) translationPending.set(completed.id, completed);
+              if (completed) queueTranslation(completed);
             }
             for (const key of changedKeys) {
               const row = store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
-              if (row.id !== head?.id) translationPending.set(row.id, row);
+              if (row.id !== head?.id) queueTranslation(row);
             }
             translatePending();
             enqueue(understand);

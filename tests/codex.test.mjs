@@ -1,18 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Codex } from "../server/codex.mjs";
+import { TurnTiming } from "../server/turn-timing.mjs";
 
 class FakeTransport extends Codex {
   calls = [];
   turn = 0;
+  notifications = [];
   async start() { this.status.ready = true; this.status.model = this.model; }
-  async rpc(method, params) {
+  async rpc(method, params, _timeoutMs, onWritten) {
     this.calls.push([method, params.threadId]);
     if (method === "thread/start") return { thread: { id: "lecture-a" } };
     if (method === "thread/resume") return { thread: { id: params.threadId } };
     if (method === "turn/start") {
+      onWritten?.();
       const id = "turn-" + ++this.turn;
       setImmediate(() => {
+        for (const notification of this.notifications) this.receive({ ...notification, params: { ...notification.params, threadId: params.threadId } });
         this.receive({ method: "item/completed", params: { threadId: params.threadId, item: { type: "agentMessage", text: params.threadId } } });
         this.receive({ method: "turn/completed", params: { threadId: params.threadId, turn: { id, status: "completed" } } });
       });
@@ -38,4 +42,35 @@ test("通常の質問用接続の動作は維持する", async () => {
   const client = new FakeTransport();
   await client.ask("question", { threadId: "question-thread" });
   assert.deepEqual(client.calls.map(([method]) => method), ["thread/resume", "turn/start", "thread/unsubscribe"]);
+});
+
+test("受信停止と再試行を数値化し、本文やエラー文を記録しない", () => {
+  let now = 0;
+  const timing = new TurnTiming("gpt-6-luna", "low", () => now);
+  now = 100; timing.notification("item/agentMessage/delta", { delta: "PRIVATE_TRANSLATION" });
+  now = 3200; timing.notification("item/agentMessage/delta", { delta: "PRIVATE_TRANSLATION" });
+  timing.notification("error", { willRetry: true, error: { message: "PRIVATE_ERROR" } });
+  const record = timing.finish("completed");
+  assert.equal(record.maxDeltaGapMs, 3100);
+  assert.deepEqual(record.gapsOver1s, [{ afterMs: 100, gapMs: 3100 }]);
+  assert.equal(record.reportedRetries.length, 1);
+  assert.equal(record.deltaCount, 2);
+  assert.doesNotMatch(JSON.stringify(record), /PRIVATE_/);
+});
+
+test("翻訳完了時に計測を一度返し、失敗しても本文を計測へ混ぜない", async () => {
+  const records = [], client = new FakeTransport({ reuseThread: true });
+  client.notifications = [{ method: "item/agentMessage/delta", params: { delta: "PRIVATE_TRANSLATION" } }];
+  await client.ask("PRIVATE_PROMPT", { onThread() {}, onTiming: record => records.push(record) });
+  assert.equal(records.length, 1);
+  assert.equal(records[0].status, "completed");
+  assert.equal(records[0].deltaCount, 1);
+  assert.ok(Number.isFinite(records[0].marks.stdioWritten));
+  assert.ok(Number.isFinite(records[0].marks.firstDelta));
+  assert.doesNotMatch(JSON.stringify(records), /PRIVATE_/);
+  client.rpc = async () => { throw new Error("PRIVATE_ERROR"); };
+  await assert.rejects(client.ask("PRIVATE_PROMPT", { threadId: "other", onTiming: record => records.push(record) }));
+  assert.equal(records.length, 2);
+  assert.equal(records[1].status, "failed");
+  assert.doesNotMatch(JSON.stringify(records), /PRIVATE_/);
 });

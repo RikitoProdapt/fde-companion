@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { EventEmitter } from "node:events";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { TurnTiming } from "./turn-timing.mjs";
 
 import { LECTURE_INSTRUCTIONS as INSTRUCTIONS } from "./prompts.mjs";
 export { INSTRUCTIONS };
@@ -130,12 +131,12 @@ export class Codex extends EventEmitter {
       throw error;
     }
   }
-  send(message) {
+  send(message, onWritten) {
     if (!this.child?.stdin.writable)
       throw new Error("Codexに接続していません。");
-    this.child.stdin.write(JSON.stringify(message) + "\n");
+    this.child.stdin.write(JSON.stringify(message) + "\n", error => { if (!error) onWritten?.(); });
   }
-  rpc(method, params, timeoutMs = 45000) {
+  rpc(method, params, timeoutMs = 45000, onWritten) {
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       const timer = setTimeout(() => {
@@ -144,7 +145,7 @@ export class Codex extends EventEmitter {
       }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       try {
-        this.send({ id, method, params });
+        this.send({ id, method, params }, onWritten);
       } catch (e) {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -177,6 +178,7 @@ export class Codex extends EventEmitter {
     }
     const p = message.params;
     if (!this.active || p?.threadId !== this.active.threadId) return;
+    this.active.timing?.notification(message.method, p);
     if (message.method === "item/agentMessage/delta") {
       this.active.text += p.delta;
       this.active.onDelta?.(p.delta);
@@ -199,18 +201,32 @@ export class Codex extends EventEmitter {
         );
     }
   }
-  async ask(
+  async ask(prompt, options = {}) {
+    if (!options.onTiming) return this.runTurn(prompt, options);
+    const timing = new TurnTiming(this.model, this.effort);
+    let status = "failed";
+    try {
+      const result = await this.runTurn(prompt, { ...options, timing });
+      status = "completed";
+      return result;
+    } finally {
+      try { options.onTiming(timing.finish(status)); } catch { /* Diagnostics must not affect translation. */ }
+    }
+  }
+  async runTurn(
     prompt,
-    { image, onDelta, signal, threadId, onThread, outputSchema } = {},
+    { image, onDelta, signal, threadId, onThread, outputSchema, timing } = {},
   ) {
     await this.interruption;
     await this.start();
+    timing?.mark("transportReady");
     if (signal?.aborted) throw new Error("回答を停止しました。");
     if (this.active) throw new Error("AIは別の処理を実行中です。");
     if (this.reuseThread && this.loadedThreadId && this.loadedThreadId !== threadId) {
       await this.rpc("thread/unsubscribe", { threadId: this.loadedThreadId }, 5000).catch(() => {});
       this.loadedThreadId = null;
     }
+    if (timing) timing.record.threadAction = this.reuseThread && threadId && this.loadedThreadId === threadId ? "reuse" : threadId ? "resume" : "start";
     const { thread } = this.reuseThread && threadId && this.loadedThreadId === threadId
       ? { thread: { id: threadId } }
       : threadId
@@ -230,6 +246,7 @@ export class Codex extends EventEmitter {
           },
         });
     if (this.reuseThread) this.loadedThreadId = thread.id;
+    if (timing) { timing.record.threadId = thread.id; timing.mark("threadReady"); }
     onThread?.(thread.id);
     const input = [{ type: "text", text: prompt, text_elements: [] }];
     if (image) input.push({ type: "image", url: image });
@@ -245,6 +262,7 @@ export class Codex extends EventEmitter {
           text: "",
           final: "",
           onDelta,
+          timing,
           resolve,
           reject,
           timer,
@@ -255,14 +273,16 @@ export class Codex extends EventEmitter {
           this.cancel();
           return;
         }
+        timing?.mark("turnRequested");
         this.rpc("turn/start", {
           threadId: thread.id,
           input,
           model: this.status.model,
           effort: this.effort,
           ...(outputSchema ? { outputSchema } : {}),
-        })
+        }, 45000, () => timing?.mark("stdioWritten"))
           .then(({ turn }) => {
+            if (timing) { timing.record.turnId = turn.id; timing.mark("turnAcknowledged"); }
             if (this.active?.threadId === thread.id)
               this.active.turnId = turn.id;
           })
