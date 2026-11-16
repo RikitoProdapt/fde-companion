@@ -59,7 +59,7 @@ export async function createApp({
   let inputSource = resume.inputSource === "microphone" ? "microphone" : "teams", microphoneSession = null;
   let switchingLecture = false;
   ai ??= new Codex({ cwd: join(dataDir, "ai-workspace") });
-  translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS });
+  translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS, reuseThread: true });
   const app = express();
   const http = createServer(app);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 7000000 });

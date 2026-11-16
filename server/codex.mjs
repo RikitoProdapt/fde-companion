@@ -8,13 +8,15 @@ import { LECTURE_INSTRUCTIONS as INSTRUCTIONS } from "./prompts.mjs";
 export { INSTRUCTIONS };
 
 export class Codex extends EventEmitter {
-  constructor({ cwd, binary = process.env.CODEX_BIN || "codex", model = "gpt-6.1-sol", effort = "medium", instructions = INSTRUCTIONS } = {}) {
+  constructor({ cwd, binary = process.env.CODEX_BIN || "codex", model = "gpt-6.1-sol", effort = "medium", instructions = INSTRUCTIONS, reuseThread = false } = {}) {
     super();
     this.cwd = cwd;
     this.binary = binary;
     this.model = model;
     this.effort = effort;
     this.instructions = instructions;
+    this.reuseThread = reuseThread;
+    this.loadedThreadId = null;
     this.nextId = 1;
     this.pending = new Map();
     this.child = null;
@@ -205,7 +207,13 @@ export class Codex extends EventEmitter {
     await this.start();
     if (signal?.aborted) throw new Error("回答を停止しました。");
     if (this.active) throw new Error("AIは別の処理を実行中です。");
-    const { thread } = threadId
+    if (this.reuseThread && this.loadedThreadId && this.loadedThreadId !== threadId) {
+      await this.rpc("thread/unsubscribe", { threadId: this.loadedThreadId }, 5000).catch(() => {});
+      this.loadedThreadId = null;
+    }
+    const { thread } = this.reuseThread && threadId && this.loadedThreadId === threadId
+      ? { thread: { id: threadId } }
+      : threadId
       ? await this.rpc("thread/resume", { threadId, excludeTurns: true, baseInstructions: this.instructions })
       : await this.rpc("thread/start", {
           cwd: this.cwd,
@@ -221,6 +229,7 @@ export class Codex extends EventEmitter {
             "features.apps": false,
           },
         });
+    if (this.reuseThread) this.loadedThreadId = thread.id;
     onThread?.(thread.id);
     const input = [{ type: "text", text: prompt, text_elements: [] }];
     if (image) input.push({ type: "image", url: image });
@@ -267,9 +276,10 @@ export class Codex extends EventEmitter {
       });
     } finally {
       signal?.removeEventListener("abort", abort);
-      this.rpc("thread/unsubscribe", { threadId: thread.id }, 5000).catch(
-        () => {},
-      );
+      if (!this.reuseThread)
+        this.rpc("thread/unsubscribe", { threadId: thread.id }, 5000).catch(
+          () => {},
+        );
     }
   }
   cancel() {
@@ -288,6 +298,7 @@ export class Codex extends EventEmitter {
     job.reject(new Error("回答を停止しました。"));
   }
   fail(error) {
+    this.loadedThreadId = null;
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
       p.reject(error);
