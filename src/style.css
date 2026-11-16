@@ -103,7 +103,7 @@ summary {
 }
 .chat-pane {
   --chat-gutter: 14px;
-  --chat-gutter-end: calc(var(--chat-gutter) + var(--chat-scrollbar, 0px));
+  --chat-gutter-end: max(0px, calc(var(--chat-gutter) - var(--chat-scrollbar, 0px)));
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -262,7 +262,7 @@ summary {
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #ffffff13 transparent;
-  padding: 0 var(--chat-gutter);
+  padding: 0 var(--chat-gutter-end) 0 var(--chat-gutter);
 }
 .conversation[data-view="subtitles"] {
   overflow-anchor: none;
@@ -576,7 +576,7 @@ summary {
 }
 .composer-wrap {
   flex-shrink: 0;
-  padding: 8px var(--chat-gutter-end) 10px var(--chat-gutter);
+  padding: 8px var(--chat-gutter) 10px;
 }
 .quick-send {
   display: flex;
@@ -1536,11 +1536,11 @@ summary {
 @media (min-width: 1600px) {
   .conversation {
     padding-left: var(--chat-gutter);
-    padding-right: var(--chat-gutter);
+    padding-right: var(--chat-gutter-end);
   }
   .composer-wrap {
     padding-left: var(--chat-gutter);
-    padding-right: var(--chat-gutter-end);
+    padding-right: var(--chat-gutter);
   }
   .welcome h1 {
     font-size: 31px;
@@ -1555,10 +1555,10 @@ summary {
     display: none;
   }
   .conversation {
-    padding: 0 var(--chat-gutter);
+    padding: 0 var(--chat-gutter-end) 0 var(--chat-gutter);
   }
   .composer-wrap {
-    padding: 8px var(--chat-gutter-end) 10px var(--chat-gutter);
+    padding: 8px var(--chat-gutter) 10px;
   }
   .toolbar-actions {
     gap: 6px;
@@ -1665,7 +1665,7 @@ summary {
     display: none;
   }
   .conversation {
-    padding: 0 var(--chat-gutter);
+    padding: 0 var(--chat-gutter-end) 0 var(--chat-gutter);
   }
   .welcome {
     padding: 25px 0;
@@ -1694,7 +1694,7 @@ summary {
     padding: 7px;
   }
   .composer-wrap {
-    padding: 8px var(--chat-gutter-end) 10px var(--chat-gutter);
+    padding: 8px var(--chat-gutter) 10px;
   }
   .composer {
     padding: 6px 10px;
