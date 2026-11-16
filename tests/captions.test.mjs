@@ -49,3 +49,22 @@ test('読み取り処理を再登録しても同じDOM字幕のIDを保持する
   nodes = [makeNode('Yes', id), makeNode('Yes', '69829c2c-739f-413e-92ca-f6d3fa73415f')];
   assert.notEqual(read('Yes', 0)[0].key, read('Yes', 1)[0].key);
 });
+
+test('マイク入力中も共有画面を読み取り、Teams字幕は無効のままにする', async () => {
+  const scripts = [], messages = [], listener = { addListener() {} };
+  const context = createContext({
+    chrome: {
+      runtime: { onMessage: listener, getManifest: () => ({ version: '1.4.0' }) },
+      tabs: { query: async () => [{ id: 12 }], sendMessage: async (_tab, message) => { if (message.type === 'reader-version-v2') return '1.3.2'; messages.push(message); }, onUpdated: listener, onRemoved: listener },
+      scripting: { executeScript: async options => { scripts.push(options); return [{ result: [] }]; } },
+      storage: { local: { get: async () => ({}) } },
+      action: { onClicked: listener }, alarms: { create() {}, onAlarm: listener },
+    },
+    WebSocket: { OPEN: 1 },
+  });
+  runInContext(readFileSync(new URL('../extension/background.js', import.meta.url), 'utf8'), context);
+  runInContext('config = { enabled: false, screenEnabled: true, selectedTab: 12 }', context);
+  await runInContext('applyConfig()', context);
+  assert.ok(scripts.some(call => call.files?.includes('screen.js')));
+  assert.equal(messages[0].enabled, false);
+});

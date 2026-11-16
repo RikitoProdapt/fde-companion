@@ -7,12 +7,14 @@ class FakeTransport extends Codex {
   calls = [];
   turn = 0;
   notifications = [];
+  inputs = [];
   async start() { this.status.ready = true; this.status.model = this.model; }
   async rpc(method, params, _timeoutMs, onWritten) {
     this.calls.push([method, params.threadId]);
     if (method === "thread/start") return { thread: { id: "lecture-a" } };
     if (method === "thread/resume") return { thread: { id: params.threadId } };
     if (method === "turn/start") {
+      this.inputs.push(params.input);
       onWritten?.();
       const id = "turn-" + ++this.turn;
       setImmediate(() => {
@@ -42,6 +44,12 @@ test("通常の質問用接続の動作は維持する", async () => {
   const client = new FakeTransport();
   await client.ask("question", { threadId: "question-thread" });
   assert.deepEqual(client.calls.map(([method]) => method), ["thread/resume", "turn/start", "thread/unsubscribe"]);
+});
+
+test("候補画像と現在画像を指定した順番で同じ質問に添付する", async () => {
+  const client = new FakeTransport();
+  await client.ask("explain", { image: "previous-screen", images: ["current-screen"] });
+  assert.deepEqual(client.inputs[0].filter(item => item.type === "image").map(item => item.url), ["previous-screen", "current-screen"]);
 });
 
 test("受信停止と再試行を数値化し、本文やエラー文を記録しない", () => {

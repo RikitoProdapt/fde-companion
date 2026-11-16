@@ -714,6 +714,17 @@ select:focus-visible,
 .composer:focus-within {
   border-color: #9bceff;
 }
+.icon-button.question-screen-toggle {
+  width: var(--control-size);
+  height: var(--control-size);
+  border: 1px solid transparent;
+  color: var(--text-muted);
+}
+.question-screen-toggle[aria-pressed="true"] {
+  color: var(--text-primary);
+  border-color: var(--question-highlight);
+  background: var(--question);
+}
 .composer textarea {
   display: block;
   width: 100%;

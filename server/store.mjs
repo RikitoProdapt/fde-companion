@@ -20,7 +20,11 @@ export class Store {
       CREATE TABLE IF NOT EXISTS caption_translations(caption_id INTEGER PRIMARY KEY REFERENCES captions(id) ON DELETE CASCADE,source TEXT NOT NULL,translation TEXT NOT NULL);
       INSERT OR IGNORE INTO caption_translations SELECT caption_id,source,translation FROM caption_analysis WHERE translation IS NOT NULL;
       CREATE TABLE IF NOT EXISTS thread_captions(chat TEXT,caption_id INTEGER REFERENCES captions(id) ON DELETE CASCADE,source TEXT,PRIMARY KEY(chat,caption_id));
+      CREATE TABLE IF NOT EXISTS frame_deliveries(chat TEXT,frame_id TEXT REFERENCES frames(id) ON DELETE CASCADE,kind TEXT NOT NULL,PRIMARY KEY(chat,frame_id));
     `);
+    const frameColumns = this.db.prepare("PRAGMA table_info(frames)").all();
+    for (const column of ["scene", "importance"])
+      if (!frameColumns.some(c => c.name === column)) this.db.exec(`ALTER TABLE frames ADD COLUMN ${column} TEXT`);
     if (!hasAnalysis) {
       const save = this.db.prepare(
         "INSERT OR IGNORE INTO caption_analysis VALUES(?,?,?,NULL)",
@@ -201,7 +205,7 @@ export class Store {
       .all(this.id, limit)
       .reverse();
   }
-  frame({ hash, image }) {
+  frame({ hash, image, scene = null }) {
     const previous = this.latestFrame();
     if (previous?.hash === hash) return previous;
     const row = {
@@ -212,9 +216,11 @@ export class Store {
       ocr: "", // Retain the legacy database column for existing recordings.
       at: Date.now(),
       updated: Date.now(),
+      scene,
+      importance: null,
     };
     this.db
-      .prepare("INSERT INTO frames VALUES(?,?,?,?,?,?,?)")
+      .prepare("INSERT INTO frames(id,session,hash,image,ocr,at,updated,scene,importance) VALUES(?,?,?,?,?,?,?,?,?)")
       .run(...Object.values(row));
     return row;
   }

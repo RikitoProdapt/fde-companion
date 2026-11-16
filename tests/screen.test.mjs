@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createContext, runInContext } from "node:vm";
+import jpeg from "jpeg-js";
+import { screenChanged, selectScreens, recordScreens } from "../server/screen-context.mjs";
+import { Store } from "../server/store.mjs";
+
+function picture(rectangles = []) {
+  const width = 320, height = 180, data = Buffer.alloc(width * height * 4, 255);
+  for (const [left, top, w, h, color] of rectangles) for (let y = top; y < top + h; y++) for (let x = left; x < left + w; x++) {
+    const i = (y * width + x) * 4;
+    data[i] = color[0]; data[i + 1] = color[1]; data[i + 2] = color[2];
+  }
+  return "data:image/jpeg;base64," + jpeg.encode({ width, height, data }, 95).data.toString("base64");
+}
+
+test("カーソル程度の再送を除外し、小さな色付き追記・コード変更は残す", () => {
+  const baseline = picture();
+  assert.equal(screenChanged(baseline, picture([[100, 60, 2, 20, [0, 0, 0]]])), false);
+  assert.equal(screenChanged(baseline, picture([[100, 60, 3, 15, [200, 0, 0]]])), true);
+  assert.equal(screenChanged(baseline, picture([[80, 70, 90, 10, [0, 0, 0]]])), true);
+  assert.equal(screenChanged("invalid", baseline), true);
+});
+
+test("前の未送信候補と現在画面を最大2枚選び、既出候補を再送しない", () => {
+  const store = new Store(":memory:");
+  try {
+    const prior = store.frame({ hash: "prior", image: picture([[50, 50, 100, 20, [0, 0, 0]]]), scene: "prior" });
+    store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason: "long-display", shownMs: 40000 }), prior.id);
+    const current = store.frame({ hash: "current", image: picture(), scene: "current" });
+    const first = selectScreens(store, store.chatId, current);
+    assert.deepEqual(first.selected.map(f => f.role), ["previous-important", "current"]);
+    recordScreens(store, store.chatId, first); store.meta("frame:" + store.chatId, current.id);
+    const cursor = store.frame({ hash: "cursor", image: picture([[100, 60, 2, 20, [0, 0, 0]]]), scene: "current" });
+    assert.equal(selectScreens(store, store.chatId, cursor).selected.length, 0);
+    assert.equal(selectScreens(store, store.chatId, cursor, true).selected[0].role, "requested-current");
+    assert.equal(selectScreens(store, store.chatId, current).selected.length, 0);
+  } finally { store.close(); }
+});
+
+test("長時間表示の切り替え前を候補化し、一瞬の画面は候補にしない", () => {
+  let now = 0, number = 0, pixels = new Uint8ClampedArray(40 * 40 * 4);
+  const video = { readyState: 2, videoWidth: 40, videoHeight: 40, getBoundingClientRect: () => ({ width: 40, height: 40 }), getAttribute: key => key === "data-stream-type" ? "ScreenSharing" : null, play() { throw Error("Never operate Teams"); } };
+  const ctx = createContext({ performance: { now: () => now }, crypto: { randomUUID: () => "scene-" + ++number }, document: { body: {}, querySelectorAll: () => [video], createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: pixels }) }), toDataURL: () => "captured" }) } });
+  runInContext(readFileSync(new URL("../extension/screen.js", import.meta.url), "utf8"), ctx);
+  const capture = () => ctx.__fdeSharedScreen.capture();
+  capture(); now = 2000; const first = capture();
+  now = 40000; pixels = new Uint8ClampedArray(pixels.length).fill(255); capture();
+  now = 42000; const next = capture();
+  assert.equal(next.completedScene.id, first.scene);
+  assert.equal(next.completedScene.reason, "long-display");
+  assert.equal(next.completedScene.shownMs, 38000);
+  assert.notEqual(next.scene, first.scene);
+  now = 43000; pixels = new Uint8ClampedArray(pixels.length); capture();
+  now = 45000; assert.equal(capture().completedScene, null);
+});

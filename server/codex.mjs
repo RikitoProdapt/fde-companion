@@ -215,7 +215,7 @@ export class Codex extends EventEmitter {
   }
   async runTurn(
     prompt,
-    { image, onDelta, signal, threadId, onThread, outputSchema, timing } = {},
+    { image, images = [], onDelta, signal, threadId, onThread, outputSchema, timing } = {},
   ) {
     await this.interruption;
     await this.start();
@@ -250,6 +250,7 @@ export class Codex extends EventEmitter {
     onThread?.(thread.id);
     const input = [{ type: "text", text: prompt, text_elements: [] }];
     if (image) input.push({ type: "image", url: image });
+    for (const url of images) input.push({ type: "image", url });
     let abort;
     try {
       return await new Promise((resolve, reject) => {

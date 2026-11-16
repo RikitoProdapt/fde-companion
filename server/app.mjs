@@ -1,7 +1,7 @@
 import express from "express";
 import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from "node:crypto";
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
@@ -10,6 +10,7 @@ import { Store } from "./store.mjs";
 import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
+import { selectScreens, recordScreens } from "./screen-context.mjs";
 
 const HELP =
   "Teamsで文字起こしを表示し、上の「開始」を押してください。講義の文脈を自動で整理します。質問は日本語・英語のどちらでもどうぞ。";
@@ -89,6 +90,7 @@ export async function createApp({
     readerHealth = null;
   const readerFrames = new Map();
   const translationPending = new Map();
+  const screenWaiters = new Map();
   let translationJob = null, translationError = null;
   const existingCaption = store.captions(1)[0];
   if (existingCaption) {
@@ -112,15 +114,24 @@ export async function createApp({
     const id = store.meta("shared-frame:" + store.id);
     return id ? store.db.prepare("SELECT * FROM frames WHERE id=? AND session=?").get(id, store.id) : null;
   }
-  function saveSharedFrame(image) {
+  function markScene(value) {
+    if (!value || typeof value.id !== "string" || value.id.length > 128 || !Number.isFinite(value.shownMs) || value.shownMs < 10000) return;
+    const reason = value.shownMs >= 30000 ? "long-display" : value.changes >= 3 ? "accumulated-changes" : null;
+    if (!reason) return;
+    const frame = store.db.prepare("SELECT id FROM frames WHERE session=? AND scene=? AND image IS NOT NULL ORDER BY at DESC,rowid DESC LIMIT 1").get(store.id, value.id);
+    if (frame) store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason, shownMs: Math.round(value.shownMs), changes: Math.max(0, Math.min(100000, Number(value.changes) || 0)) }), frame.id);
+  }
+  function saveSharedFrame(image, scene = null, completedScene = null) {
     if (typeof image !== "string" || image.length > 6500000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)) return;
     const hash = createHash("sha256").update(image).digest("hex");
-    if (latestSharedFrame()?.hash === hash) return;
-    const frame = store.frame({ hash, image });
+    markScene(completedScene);
+    if (latestSharedFrame()?.hash === hash) return latestSharedFrame();
+    const frame = store.frame({ hash, image, scene: typeof scene === "string" && scene.length <= 128 ? scene : null });
     store.meta("shared-frame:" + store.id, frame.id);
     screen = true;
-    store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id);
+    store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND image IS NOT NULL AND importance IS NULL AND id NOT IN (SELECT frame_id FROM frame_deliveries WHERE kind='sent') AND id NOT IN (SELECT value FROM meta WHERE key LIKE 'frame:%') AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id);
     update();
+    return frame;
   }
   const state = () => ({
     capture,
@@ -161,9 +172,25 @@ export async function createApp({
     for (const ws of extensions)
       if (ws.readyState === WebSocket.OPEN)
         ws.send(
-          JSON.stringify({ type: "config", enabled: capture && inputSource === "teams", selectedTab }),
+          JSON.stringify({ type: "config", enabled: capture && inputSource === "teams", screenEnabled: capture, selectedTab }),
         );
   };
+  function captureCurrentScreen(signal) {
+    if (!capture || selectedTab == null || !extensions.size) return Promise.reject(new Error("開始して、画面を取得するTeamsタブを選択してください。"));
+    return new Promise((resolve, reject) => {
+      const requestId = randomUUID();
+      const finish = (error, frame) => {
+        clearTimeout(timer); signal?.removeEventListener("abort", abort); screenWaiters.delete(requestId);
+        if (error) reject(error); else resolve(frame);
+      };
+      const abort = () => finish(new Error("回答を停止しました。"));
+      const timer = setTimeout(() => finish(new Error("共有画面の取得がタイムアウトしました。拡張機能の更新・接続を確認してください。")), 8000);
+      screenWaiters.set(requestId, { tabId: selectedTab, finish });
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) { abort(); return; }
+      for (const ws of extensions) if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "capture-frame", tabId: selectedTab, requestId }));
+    });
+  }
   function enqueue(task) {
     const result = queue.then(task);
     queue = result.catch(() => {});
@@ -223,29 +250,32 @@ export async function createApp({
   }
   async function lectureTurn(
     request,
-    { chatId = store.chatId, signal, onDelta, outputSchema, userId } = {},
+    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame } = {},
   ) {
     const captions = store.lectureDelta(chatId),
-      frame = screen ? latestSharedFrame() : null;
+      frame = currentFrame || (screen ? latestSharedFrame() : null);
+    const plan = selectScreens(store, chatId, frame, !!currentFrame);
     const nativeThread = store.nativeThread(chatId),
-      newFrame = frame && frame.id !== store.meta("frame:" + chatId);
+      newFrame = plan.selected.length > 0;
     const history = nativeThread
       ? []
       : store
           .messages(1000)
           .filter((m) => m.id !== userId && m.role !== "system" && m.text);
-    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: { status: screen ? "shared" : capture ? (screenHealth?.status || "waiting") : "stopped", updated: !!newFrame, at: frame?.at || null } }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
+    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: { status: screen ? "shared" : capture ? (screenHealth?.status || "waiting") : "stopped", updated: !!newFrame, at: frame?.at || null, images: plan.selected.map(f => ({ role: f.role, at: f.at, candidate: f.importance ? JSON.parse(f.importance) : null })) } }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
     const result = await ai.ask(
       prompt, {
       threadId: nativeThread,
       onThread: (id) => store.nativeThread(chatId, id),
-      image: newFrame ? frame.image : undefined,
+      image: plan.selected[0]?.image,
+      images: plan.selected.slice(1).map(f => f.image),
       signal,
       onDelta,
       outputSchema,
     });
     store.delivered(captions, chatId);
-    if (newFrame) store.meta("frame:" + chatId, frame.id);
+    recordScreens(store, chatId, plan);
+    if (frame) store.meta("frame:" + chatId, frame.id);
     return result;
   }
   async function understand({ force = false } = {}) {
@@ -416,7 +446,6 @@ export async function createApp({
     if (!["teams", "microphone"].includes(req.body.source)) return res.status(400).json({ error: "入力元が不正です。" });
     if (capture) return res.status(409).json({ error: "停止してから入力元を変更してください。" });
     inputSource = req.body.source;
-    if (inputSource === "microphone") store.meta("shared-frame:" + store.id, "");
     microphoneSession = null;
     update();
     res.json({ state: state() });
@@ -499,6 +528,8 @@ export async function createApp({
     res.status(202).json({ ok: true });
   });
   app.post("/api/chat", (req, res) => {
+    const captureScreen = req.body.captureScreen === true;
+    if (captureScreen && (!capture || selectedTab == null || !extensions.size)) return res.status(409).json({ error: "開始して、画面を取得するTeamsタブを選択してください。" });
     const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
     if (!text || text.length > 6000)
       return res
@@ -534,12 +565,18 @@ export async function createApp({
       update();
       let answer = "";
       try {
+        const currentFrame = captureScreen ? await captureCurrentScreen(abort.signal) : undefined;
+        if (currentFrame) {
+          evidence.frameAt = currentFrame.at;
+          store.db.prepare("UPDATE messages SET context=? WHERE id=?").run(JSON.stringify(evidence), assistant.id);
+        }
         const result = await lectureTurn(
           { type: "question", text },
           {
             chatId,
             userId: user.id,
             signal: abort.signal,
+            currentFrame,
             onDelta: (delta) => {
               if (
                 epoch !== generation ||
@@ -611,7 +648,6 @@ export async function createApp({
     res.json({ ok: true });
   });
   app.post("/api/frame/capture", (_req, res) => {
-    if (inputSource !== "teams") return res.status(409).json({ error: "Teams字幕に切り替えてください。" });
     if (!capture) return res.status(409).json({ error: "開始してから画面を取得してください。" });
     if (selectedTab == null) return res.status(409).json({ error: "Teamsタブを選択してください。" });
     if (!extensions.size) return res.status(409).json({ error: "拡張機能を接続してください。" });
@@ -652,9 +688,16 @@ export async function createApp({
     ws.on("message", (raw) => {
       try {
         const message = JSON.parse(raw.toString());
-        if (capture && inputSource === "teams" && message.tabId === selectedTab) {
-          if (message.type === "shared-frame") saveSharedFrame(message.image);
+        if (capture && message.tabId === selectedTab) {
+          if (message.type === "shared-frame") {
+            const frame = saveSharedFrame(message.image, message.scene, message.completedScene);
+            const waiter = screenWaiters.get(message.requestId);
+            if (frame && waiter?.tabId === message.tabId) waiter.finish(null, frame);
+          }
           if (message.type === "screen-status" && ["ready", "not-found", "unreadable", "ambiguous"].includes(message.status)) {
+            markScene(message.completedScene);
+            const waiter = screenWaiters.get(message.requestId);
+            if (message.status !== "ready" && waiter?.tabId === message.tabId) waiter.finish(new Error("共有画面を取得できません。Teamsの共有画面を表示してください。"));
             screen = message.status === "ready";
             screenHealth = { status: message.status, message: String(message.message || "").slice(0, 240), at: Date.now(), width: Number(message.width) || 0, height: Number(message.height) || 0 };
             update();
@@ -792,6 +835,7 @@ export async function createApp({
       clearInterval(timer);
       clearInterval(heartbeat);
       currentAbort?.abort();
+      for (const waiter of screenWaiters.values()) waiter.finish(new Error("アプリを終了しました。"));
       ai.close();
       translator.close();
       speech.close();

@@ -13,20 +13,21 @@ const installing = new Set();
 const captionQueues = new Map();
 const screenCandidates = new Map();
 let screenTimer = null, screenPending = false, screenForced = false, screenStatus = "";
+const screenRequests = [];
 
 function configureScreen() {
   if (screenTimer) clearInterval(screenTimer);
   screenTimer = null;
   screenStatus = "";
-  if (config.enabled && config.selectedTab != null) {
+  if ((config.screenEnabled ?? config.enabled) && config.selectedTab != null) {
     screenTimer = setInterval(() => captureSharedScreen(), 1000);
     captureSharedScreen();
   }
 }
 
-async function captureSharedScreen(force = false) {
-  if (screenPending) { screenForced ||= force; return; }
-  if (!config.enabled || config.selectedTab == null || socket?.readyState !== WebSocket.OPEN) return;
+async function captureSharedScreen(force = false, requestId = null) {
+  if (screenPending) { if (requestId) screenRequests.push(requestId); else screenForced ||= force; return; }
+  if (!(config.screenEnabled ?? config.enabled) || config.selectedTab == null || socket?.readyState !== WebSocket.OPEN) return;
   screenPending = true;
   const tabId = config.selectedTab, transport = socket;
   try {
@@ -34,24 +35,25 @@ async function captureSharedScreen(force = false) {
       target: { tabId, allFrames: true },
       func: (force) => globalThis.__fdeSharedScreen?.capture(force), args: [force],
     });
-    if (!config.enabled || config.selectedTab !== tabId || socket !== transport || transport.readyState !== WebSocket.OPEN) return;
+    if (!(config.screenEnabled ?? config.enabled) || config.selectedTab !== tabId || socket !== transport || transport.readyState !== WebSocket.OPEN) return;
     const results = frames.map((frame) => frame.result).filter(Boolean);
     const ready = results.filter((result) => result.status === "ready");
     const result = ready.length === 1 ? ready[0] : ready.length > 1
       ? { status: "ambiguous", message: "複数の共有映像が検出されました。" }
       : results.find((result) => result.status === "unreadable" || result.status === "ambiguous") || { status: "not-found", message: "共有画面待ち" };
-    const { image, elapsedMs, change, ...health } = result;
+    const { image, elapsedMs, change, scene, completedScene, ...health } = result;
     const signature = JSON.stringify(health);
-    if (signature !== screenStatus || force) {
-      transport.send(JSON.stringify({ type: "screen-status", tabId, ...health, elapsedMs }));
+    if (signature !== screenStatus || force || completedScene) {
+      transport.send(JSON.stringify({ type: "screen-status", tabId, ...health, elapsedMs, completedScene, requestId }));
       screenStatus = signature;
     }
-    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image, change, elapsedMs }));
+    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image, change, elapsedMs, scene, completedScene, requestId }));
   } catch {
-    // A tab that is closing or changing frame structure will be retried next second.
+    if (requestId && transport?.readyState === WebSocket.OPEN) transport.send(JSON.stringify({ type: "screen-status", tabId, status: "unreadable", requestId }));
   } finally {
     screenPending = false;
-    if (screenForced) { screenForced = false; captureSharedScreen(true); }
+    if (screenRequests.length) captureSharedScreen(true, screenRequests.shift());
+    else if (screenForced) { screenForced = false; captureSharedScreen(true); }
   }
 }
 
@@ -100,14 +102,15 @@ async function applyConfig() {
     try {
       const version = await chrome.tabs.sendMessage(tab.id, { type: "reader-version-v2" }).catch(() => null);
       message.enabled = config.enabled && config.selectedTab === tab.id;
-      if (message.enabled && version !== chrome.runtime.getManifest().version) {
+      const readingScreen = (config.screenEnabled ?? config.enabled) && config.selectedTab === tab.id;
+      if ((message.enabled || readingScreen) && version !== chrome.runtime.getManifest().version) {
         await chrome.scripting.executeScript({
           target: { tabId: tab.id, allFrames: true },
           files: ["reader.js", "captions.js", "screen.js"],
         });
       }
       await chrome.tabs.sendMessage(tab.id, message);
-      if (message.enabled) {
+      if (message.enabled || readingScreen) {
         const frames = await chrome.scripting.executeScript({
           target: { tabId: tab.id, allFrames: true }, world: "MAIN",
           func: () => [...document.querySelectorAll("video")].map((video) => {
@@ -161,11 +164,12 @@ function connect() {
       if (message.type === "config") {
         const changed =
           config.enabled !== message.enabled ||
+          config.screenEnabled !== message.screenEnabled ||
           config.selectedTab !== message.selectedTab;
         config = message;
         if (changed) { applyConfig(); configureScreen(); }
       }
-      if (message.type === "capture-frame" && message.tabId === config.selectedTab) captureSharedScreen(true);
+      if (message.type === "capture-frame" && message.tabId === config.selectedTab) captureSharedScreen(true, message.requestId || null);
     } catch {
       /* Invalid data cannot enable capture. */
     }

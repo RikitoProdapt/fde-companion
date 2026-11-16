@@ -144,6 +144,13 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(app.store.db.prepare("SELECT count(*) AS n FROM frames").get().n, 1);
   let screenRequests = 0;
+  const configs = [];
+  let captureReady = true;
+  ws.on("message", raw => {
+    const message = JSON.parse(raw.toString());
+    if (message.type === "config") configs.push(message);
+    if (message.type === "capture-frame" && message.requestId) ws.send(JSON.stringify(captureReady ? { type: "shared-frame", tabId: message.tabId, requestId: message.requestId, image: "data:image/jpeg;base64,ZnJlc2g=" } : { type: "screen-status", tabId: message.tabId, requestId: message.requestId, status: "not-found" }));
+  });
   ws.on("message", (raw) => { if (JSON.parse(raw.toString()).type === "capture-frame") screenRequests++; });
   assert.equal((await post("frame/capture", {})).status, 202);
   await wait(() => screenRequests === 1);
@@ -173,6 +180,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal(ai.prompts.length, 1);
   assert.equal(ai.images[0], image);
   assert.equal(app.state().pendingWords, 0);
+  await wait(() => app.state().captions[0].translation != null);
   assert.equal(app.state().captions[0].translation, "日本語訳です。");
   assert.match(app.state().summary,/^### 冪等な更新/m);
   assert.match(app.state().summary,/^- 同じ操作/m);
@@ -238,9 +246,19 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal(manualPayload.request.previousSummary, previousSummary);
   assert.equal("recentCaptions" in manualPayload.request, false);
   await post("input", { source: "microphone" });
-  assert.equal(app.state().frame, null);
+  assert.equal(app.store.nativeThread(), previousThread);
   const { session } = await (await post("microphone/start", {})).json();
   await post("capture", { enabled: true });
+  await wait(() => configs.at(-1)?.screenEnabled === true && configs.at(-1)?.enabled === false);
+  assert.equal((await post("chat", { text: "画面のコードを説明して", captureScreen: true })).status, 202);
+  await wait(() => !app.state().busy && ai.images.at(-1) === "data:image/jpeg;base64,ZnJlc2g=");
+  assert.equal(app.store.nativeThread(), previousThread);
+  const callsBeforeMissingScreen = ai.prompts.length;
+  captureReady = false;
+  await post("chat", { text: "画面を確認して", captureScreen: true });
+  await wait(() => app.store.messages().at(-1)?.text.includes("共有画面を取得できません"));
+  assert.equal(ai.prompts.length, callsBeforeMissingScreen);
+  captureReady = true;
   caption();
   const chunk = { session, sequence: 0, pcm: Buffer.alloc(64000).toString("base64"), overlap: 0, at: Date.now() };
   assert.equal((await post("microphone/chunk", chunk)).status, 200);

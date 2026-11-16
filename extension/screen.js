@@ -2,6 +2,12 @@
   // Read existing shared-video pixels only. Never play, pause, capture audio, or modify Teams.
   const retained = globalThis.__fdeSharedScreen?.state;
   const state = retained || { video: null, dimensions: "", pixels: null, mini: document.createElement("canvas") };
+  function completedScene(at) {
+    if (!state.scene) return null;
+    const shownMs = Math.round(at - state.scene.started);
+    const reason = shownMs >= 30000 ? "long-display" : shownMs >= 10000 && state.scene.changes >= 3 ? "accumulated-changes" : null;
+    return reason ? { id: state.scene.id, shownMs, changes: state.scene.changes, reason } : null;
+  }
 
   function isSharedVideo(video) {
     for (let node = video, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
@@ -18,7 +24,11 @@
       const rect = video.getBoundingClientRect();
       return video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 && rect.width > 0 && rect.height > 0 && isSharedVideo(video);
     });
-    if (!candidates.length) return { status: "not-found", message: "共有画面待ち" };
+    if (!candidates.length) {
+      const completed = completedScene(performance.now());
+      state.scene = null; state.video = null; state.transitionAt = null;
+      return { status: "not-found", message: "共有画面待ち", completedScene: completed };
+    }
     const unique = candidates.filter((video, i) => !candidates.slice(0, i).some((previous) => video.srcObject && previous.srcObject === video.srcObject));
     if (unique.length !== 1) return { status: "ambiguous", message: "共有映像を一意に特定できません。共有画面を表示してください。" };
     const video = unique[0];
@@ -52,12 +62,19 @@
       }
       const now = performance.now();
       const major = initial || changedPixels / (width * height) > 0.2;
+      if (major && state.transitionAt == null) state.transitionAt = now;
+      if (!major) state.transitionAt = null;
       if (major && (!previous || sampleChanges / (width * height) > 0.01 || state.settlingSince == null)) state.settlingSince = now;
       if (!major) state.settlingSince = null;
       const settled = major && now - state.settlingSince >= 1500;
       state.previousPixels = new Uint8ClampedArray(pixels);
       const result = { status: "ready", width: video.videoWidth, height: video.videoHeight };
       if (force || settled || (!major && persistentPixels >= 24)) {
+        if (major || !state.scene) {
+          result.completedScene = completedScene(state.transitionAt ?? now);
+          state.scene = { id: crypto.randomUUID(), started: now, changes: 0 };
+        } else state.scene.changes++;
+        result.scene = state.scene.id;
         const canvas = document.createElement("canvas");
         const scale = Math.min(1, 1600 / video.videoWidth, 1000 / video.videoHeight);
         canvas.width = Math.round(video.videoWidth * scale);
@@ -69,6 +86,7 @@
         state.dimensions = dimensions;
         state.pixels = new Uint8ClampedArray(pixels);
         state.settlingSince = null;
+        state.transitionAt = null;
       }
       result.elapsedMs = Math.round((performance.now() - started) * 10) / 10;
       return result;

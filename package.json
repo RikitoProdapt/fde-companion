@@ -1,6 +1,6 @@
 {
   "name": "fde-companion",
-  "version": "1.7.31",
+  "version": "1.7.32",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "express": "^5.1.0",
+    "jpeg-js": "^0.4.4",
     "mermaid": "^12.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

@@ -131,6 +131,7 @@ function App() {
   const [input, setInput] = useState(""),
     [error, setError] = useState("");
   const [questionQuote, setQuestionQuote] = useState("");
+  const [screenWithQuestion, setScreenWithQuestion] = useState(false);
   const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number } | null>(null);
   const [sending, setSending] = useState(false),
     [starting, setStarting] = useState(false),
@@ -379,7 +380,7 @@ function App() {
     setError("");
     scrollState.current.chat.follow = true;
     try {
-      await api("chat", { text });
+      await api("chat", { text, captureScreen: screenWithQuestion && state.capture });
       setQuestionQuote(current => current === quote ? "" : current);
       if (clearDraft) setInput((draft) => draft.trim() === question ? "" : draft);
       textarea.current?.focus();
@@ -540,6 +541,16 @@ function App() {
                 <option value="microphone">マイク入力</option>
               </select>
             </label>
+          {state?.inputSource === "microphone" && (
+            <label className="input-selector" title="画面を取得するTeamsタブ">
+              <Icon name="screen" size={15} />
+              <select aria-label="画面を取得するTeamsタブ" value={state.selectedTab ?? ""} disabled={starting || !online}
+                onChange={e => { const tabId = Number(e.target.value); api("teams", { tabId }).then(() => setState(current => current ? { ...current, selectedTab: tabId } : current)).catch(e => setError(e.message)); }}>
+                <option value="" disabled>画面のTeamsタブ</option>
+                {state.teams.map(tab => <option key={tab.id} value={tab.id}>{tab.title.replace(/^Chat\s*\|\s*/, "").replace(/\s*\|\s*Microsoft Teams$/, "")}</option>)}
+              </select>
+            </label>
+          )}
           <span
             className={
               "global-status " + (state?.ai.ready ? "ai-connected" : "warning")
@@ -594,7 +605,7 @@ function App() {
           <button
             className="icon-button"
             onClick={screenAction}
-            disabled={!active || state?.inputSource === "microphone" || !state?.extension || state.selectedTab == null || !online || frameBusy || starting}
+            disabled={!active || !state?.extension || state.selectedTab == null || !online || frameBusy || starting}
             title={state?.screen ? "共有画面を取得" : state?.screenHealth?.message || "共有画面を取得"}
             aria-label="画面を取得"
           >
@@ -697,6 +708,10 @@ function App() {
             ))}
           </div>
           <form className="composer" onSubmit={submit}>
+            <button type="button" className="icon-button question-screen-toggle" aria-label="送信時に共有画面を取得" aria-pressed={screenWithQuestion && active}
+              title={screenWithQuestion && active ? "現在の共有画面を取得して質問する" : "送信時に共有画面を取得"}
+              disabled={!active || !state?.extension || state.selectedTab == null || sending || starting || !online}
+              onClick={() => setScreenWithQuestion(value => !value)}><Icon name="screen" size={16} /></button>
             <textarea
               ref={textarea}
               rows={1}
