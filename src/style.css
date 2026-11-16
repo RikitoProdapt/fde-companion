@@ -862,7 +862,7 @@ summary {
   display: flex;
   align-items: flex-end;
   margin: 0 0 -1px;
-  padding: 0 14px;
+  padding: 0;
   gap: 5px;
   height: 36px;
   flex-shrink: 0;
@@ -881,6 +881,9 @@ summary {
 }
 .right-tabs button {
   position: relative;
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
   z-index: 1;
   height: 36px;
   padding: 6px 15px 7px;
@@ -927,10 +930,10 @@ summary {
   padding: 0 14px 12px;
 }
 .translation-scroll .subtitle-labels {
-  background: color-mix(in srgb, var(--summary-panel) 80%, #000);
-  margin-inline: -6px;
-  padding: 8px 6px;
-  border-radius: 6px;
+  background: var(--summary-panel);
+  margin-inline: -14px;
+  padding: 8px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--window-border) 50%, transparent);
   font-weight: 650;
   display: grid;
 }
