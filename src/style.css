@@ -26,6 +26,8 @@
   --quote-surface: #191d25;
   --quote-border: #8b8b8b;
   --code-surface: #10151d;
+  --table-header-surface: #18232f;
+  --table-header-rule: #74849b;
   --inline-code-surface: #3b3020;
   --summary-toolbar: #433451;
   --blue: #8ebfff;
@@ -1232,9 +1234,10 @@ summary {
   border-bottom: 1px solid #8fbaff1c;
 }
 .table-scroll th {
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text-heading);
-  background: #528dd52b;
+  background: var(--table-header-surface);
+  border-bottom: 2px solid var(--table-header-rule);
   white-space: nowrap;
 }
 .table-scroll td {
