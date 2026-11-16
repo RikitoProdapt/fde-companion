@@ -611,7 +611,7 @@ function App() {
       </header>
       <section className="chat-pane glass">
         <main
-          className="conversation"
+          className="conversation pane-scroll"
           data-view="chat"
           ref={scrollBox}
           onScroll={() => {
@@ -808,7 +808,7 @@ function App() {
             <span style={{ width: Math.min(100, (state?.pendingWords || 0) / 3) + "%" }} />
           </div>
         </header>
-        <div className="summary-scroll">
+        <div className="summary-scroll pane-scroll">
           {state?.summary ? (
             <SummaryContent value={state.summary} />
           ) : (
@@ -819,7 +819,7 @@ function App() {
           )}
         </div>
         </div>
-        <div className="translation-scroll" hidden={rightTab !== "subtitles"} ref={subtitleScroll}
+        <div className="translation-scroll pane-scroll" hidden={rightTab !== "subtitles"} ref={subtitleScroll}
           onScroll={() => {
             const el = subtitleScroll.current!;
             if (el.scrollTop === scrollState.current.subtitles.top) return;
