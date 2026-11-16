@@ -148,6 +148,15 @@ function App() {
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const scrollBox = useRef<HTMLDivElement | null>(null);
   const subtitleScroll = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollBox.current;
+    if (!el) return;
+    const sync = () => el.closest<HTMLElement>(".chat-pane")?.style.setProperty("--chat-scrollbar", Math.max(0, el.offsetWidth - el.clientWidth) + "px");
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    sync();
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const update = () => {
       const selection = window.getSelection();
@@ -641,13 +650,9 @@ function App() {
                     key={message.id}
                     className={"message " + message.role}
                   >
-                    {message.role !== "user" && (
-                      <div className="assistant-mark">
-                        <Icon name="wave" size={15} />
-                      </div>
-                    )}
                     <div className="message-content">
                       <small>
+                        {message.role !== "user" && <span className="assistant-mark"><Icon name="wave" size={13} /></span>}
                         {message.role === "user" ? "あなた" : "Companion"}
                         <time>{time(message.at)}</time>
                       </small>
