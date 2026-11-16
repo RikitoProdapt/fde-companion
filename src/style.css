@@ -19,6 +19,8 @@
   --text-heading: #ffffff;
   --text-quote: #c0c0c0;
   --text-muted: #aaaaaa;
+  --body-leading: 1.65;
+  --paragraph-gap: 9px;
   --text-emphasis: #ffe0a3;
   --text-link: #ffd28b;
   --quote-surface: #191d25;
@@ -349,8 +351,8 @@ summary {
 .message {
   display: flex;
   gap: 13px;
-  line-height: 1.95;
-  margin-bottom: 28px;
+  line-height: var(--body-leading);
+  margin-bottom: 20px;
   overflow-wrap: anywhere;
 }
 .assistant-mark {
@@ -375,7 +377,7 @@ summary {
   font-size: 10px;
   color: #d2d2d2;
   line-height: 1.5;
-  margin: 7px 0 13px;
+  margin: 7px 0 8px;
 }
 .message time {
   color: var(--text-muted);
@@ -386,8 +388,8 @@ summary {
   color: var(--text-primary);
 }
 .markdown p {
-  margin: 0 0 15px;
-  line-height: 1.95;
+  margin: 0 0 var(--paragraph-gap);
+  line-height: var(--body-leading);
 }
 .markdown strong {
   color: inherit;
@@ -396,18 +398,21 @@ summary {
 .markdown ul,
 .markdown ol {
   padding-left: 21px;
+  margin: 8px 0 10px;
 }
 .markdown li {
-  margin-bottom: 5px;
+  margin-bottom: 3px;
 }
+.markdown li > p { margin-bottom: 4px; }
+.markdown > :last-child, .markdown li > :last-child { margin-bottom: 0; }
 .markdown h1,
 .markdown h2,
 .markdown h3 {
   font-size: 15px;
   font-weight: 600;
   color: var(--text-heading);
-  margin: 22px 0 12px;
-  line-height: 1.8;
+  margin: 16px 0 8px;
+  line-height: 1.5;
 }
 .markdown > :first-child {
   margin-top: 0;
@@ -422,19 +427,20 @@ summary {
   font-size: 0.87em;
 }
 .markdown pre {
+  margin: 10px 0;
   overflow: auto;
   white-space: pre-wrap;
   background: var(--code-surface);
   border: 1px solid #74849b;
   border-radius: 10px;
-  padding: 17px;
+  padding: 12px;
 }
 .markdown pre code {
   color: var(--text-primary);
   padding: 0;
   border: 0;
   background: none;
-  line-height: 1.8;
+  line-height: 1.55;
 }
 .markdown a {
   color: var(--text-link);
@@ -466,8 +472,8 @@ summary {
 .markdown blockquote {
   border-left: 3px solid var(--quote-border);
   background: var(--quote-surface);
-  padding: 11px 14px;
-  margin: 14px 0;
+  padding: 8px 12px;
+  margin: 10px 0;
   border-radius: 0 7px 7px 0;
   color: var(--text-quote);
 }
@@ -478,7 +484,7 @@ summary {
   margin-bottom: 0;
 }
 .quote-fold {
-  margin: 14px 0;
+  margin: 10px 0;
   min-width: 0;
   color: var(--text-quote);
   background: var(--quote-surface);
@@ -489,7 +495,7 @@ summary {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   list-style: none;
   cursor: pointer;
   line-height: 1.6;
@@ -533,7 +539,7 @@ summary {
 .message.user {
   justify-content: flex-end;
   margin-left: 0;
-  margin-bottom: 35px;
+  margin-bottom: 22px;
 }
 .message.user .message-content {
   flex: 0 1 auto;
@@ -911,7 +917,7 @@ summary {
 .summary-markdown {
   font-size: 13px;
   color: var(--text-primary);
-  line-height: 1.95;
+  line-height: var(--body-leading);
 }
 .summary-markdown h1,
 .summary-markdown h2,
@@ -925,7 +931,7 @@ summary {
   font-weight: 600;
 }
 .summary-markdown p {
-  margin-bottom: 16px;
+  margin-bottom: var(--paragraph-gap);
 }
 .summary-empty {
   padding: 45px 0;
