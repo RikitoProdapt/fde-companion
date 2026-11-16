@@ -337,11 +337,19 @@ function App() {
     finally { setStarting(false); }
   }
   async function changeInput(value: string) {
+    const source = value === "microphone" ? "microphone" : "teams";
+    if (!state || (state.capture && state.inputSource !== source)) return;
     setStarting(true);
     try {
-      if (value !== "microphone") await api("teams", { tabId: Number(value.slice(6)) });
-      const result = await api("input", { source: value === "microphone" ? "microphone" : "teams" });
-      setState(result.state);
+      if (source === "teams") {
+        const tabId = Number(value.slice(6));
+        await api("teams", { tabId });
+        setState(current => current ? { ...current, selectedTab: tabId } : current);
+      }
+      if (source !== state.inputSource) {
+        const result = await api("input", { source });
+        setState(result.state);
+      }
     } catch (e) { setError((e as Error).message); }
     finally { setStarting(false); }
   }
@@ -498,26 +506,26 @@ function App() {
           <button title="右ペインを広く" aria-label="右ペインを広く" aria-pressed={widthPreset === "translation"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.62); setWidthPreset("translation"); }}><Icon name="layout-right" size={18} /></button>
         </nav>
         <div className="global-connections">
-            <label className="input-selector" title={active ? "停止してから入力元を変更" : undefined}>
+            <label className="input-selector" title={active ? "マイクとの切り替えは停止後" : undefined}>
               <Icon name={state?.inputSource === "microphone" ? "microphone" : "teams"} size={15} />
               <select
                 aria-label="字幕の入力元"
-                title={active ? "停止してから入力元を変更" : state?.inputSource === "microphone" ? "マイク入力" : state?.teams.find(t => t.id === state.selectedTab)?.title}
+                title={state?.inputSource === "microphone" ? "マイク入力" : state?.teams.find(t => t.id === state.selectedTab)?.title}
                 value={state?.inputSource === "microphone" ? "microphone" : state?.teams.some(t => t.id === state.selectedTab) ? `teams:${state.selectedTab}` : ""}
-                disabled={!state || active || starting || !online}
+                disabled={!state || starting || !online}
                 onChange={e => void changeInput(e.target.value)}
               >
                 <option value="" disabled>
                   {state?.teams.length ? "入力元を選択" : "Teamsのタブなし"}
                 </option>
                 {state?.teams.map((t) => (
-                  <option key={t.id} value={`teams:${t.id}`}>
+                  <option key={t.id} value={`teams:${t.id}`} disabled={active && state?.inputSource === "microphone"}>
                     {t.title
                       .replace(/^Chat\s*\|\s*/, "")
                       .replace(/\s*\|\s*Microsoft Teams$/, "")}
                   </option>
                 ))}
-                <option value="microphone">マイク入力</option>
+                <option value="microphone" disabled={active && state?.inputSource !== "microphone"}>マイク入力</option>
               </select>
             </label>
           <span
