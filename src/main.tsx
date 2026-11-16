@@ -336,6 +336,15 @@ function App() {
     } catch (e) { setError((e as Error).message); }
     finally { setStarting(false); }
   }
+  async function changeInput(value: string) {
+    setStarting(true);
+    try {
+      if (value !== "microphone") await api("teams", { tabId: Number(value.slice(6)) });
+      const result = await api("input", { source: value === "microphone" ? "microphone" : "teams" });
+      setState(result.state);
+    } catch (e) { setError((e as Error).message); }
+    finally { setStarting(false); }
+  }
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     await sendQuestion(input, true);
@@ -489,50 +498,28 @@ function App() {
           <button title="右ペインを広く" aria-label="右ペインを広く" aria-pressed={widthPreset === "translation"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.62); setWidthPreset("translation"); }}><Icon name="layout-right" size={18} /></button>
         </nav>
         <div className="global-connections">
-          <label className="global-teams input-source">
-            <select aria-label="字幕の入力元" value={state?.inputSource || "teams"} disabled={!state || active || starting}
-              onChange={e => api("input", { source: e.target.value }).then(result => setState(result.state)).catch(e => setError(e.message))}>
-              <option value="teams">Teams字幕</option><option value="microphone">PCマイク</option>
-            </select>
-          </label>
-          {state?.inputSource === "microphone" ? null : state?.teams && state.teams.length > 1 ? (
-            <label className="global-teams">
-              <Icon name="teams" size={15} />
+            <label className="input-selector" title={active ? "停止してから入力元を変更" : undefined}>
+              <Icon name={state?.inputSource === "microphone" ? "microphone" : "teams"} size={15} />
               <select
-                aria-label="取得するTeams"
-                title={
-                  state.teams.find((t) => t.id === state.selectedTab)?.title
-                }
-                value={state.selectedTab ?? ""}
-                onChange={(e) =>
-                  api("teams", { tabId: Number(e.target.value) }).catch((e) =>
-                    setError(e.message),
-                  )
-                }
+                aria-label="字幕の入力元"
+                title={active ? "停止してから入力元を変更" : state?.inputSource === "microphone" ? "マイク入力" : state?.teams.find(t => t.id === state.selectedTab)?.title}
+                value={state?.inputSource === "microphone" ? "microphone" : state?.teams.some(t => t.id === state.selectedTab) ? `teams:${state.selectedTab}` : ""}
+                disabled={!state || active || starting || !online}
+                onChange={e => void changeInput(e.target.value)}
               >
                 <option value="" disabled>
-                  Teamsを選択
+                  {state?.teams.length ? "入力元を選択" : "Teamsのタブなし"}
                 </option>
-                {state.teams.map((t) => (
-                  <option key={t.id} value={t.id}>
+                {state?.teams.map((t) => (
+                  <option key={t.id} value={`teams:${t.id}`}>
                     {t.title
                       .replace(/^Chat\s*\|\s*/, "")
                       .replace(/\s*\|\s*Microsoft Teams$/, "")}
                   </option>
                 ))}
+                <option value="microphone">マイク入力</option>
               </select>
             </label>
-          ) : (
-            <span
-              className={
-                "global-status " + (state?.extension ? "connected" : "warning")
-              }
-              title={state?.extension ? "Teams 接続済み" : "Teams 未接続"}
-            >
-              <Icon name="teams" size={15} />
-              <span>Teams</span>
-            </span>
-          )}
           <span
             className={
               "global-status " + (state?.ai.ready ? "ai-connected" : "warning")
@@ -1022,6 +1009,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     "chevron-down": "m6 9 6 6 6-6",
     history: "M4 5v5h5M4 10a8 8 0 1 1 1 7m7-12v7l4 2",
     teams: "M3 7h8v12H3zM13 8h7v10h-7M5 3h4v2H5zM15 3h3v3h-3z",
+    microphone: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V6Zm-3 6a6 6 0 0 0 12 0m-6 6v3m-3 0h6",
     settings: "M4 7h16M4 17h16M8 4v6M16 14v6",
     notes: "M6 3h9l3 3v15H6zM14 3v5h4M9 12h6M9 16h6",
     translate:
