@@ -575,23 +575,33 @@ summary {
   margin-right: 6px;
 }
 .composer-wrap {
+  position: relative;
   flex-shrink: 0;
   padding: 8px var(--chat-gutter) 10px;
 }
 .quick-send {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: var(--chat-gutter);
+  right: var(--chat-gutter);
   display: flex;
   gap: 6px;
-  padding: 0 1px 7px;
+  padding: 0 1px;
+  background: transparent;
+  pointer-events: none;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
+.quick-send::-webkit-scrollbar { display: none; }
 .quick-send button {
+  pointer-events: auto;
   flex-shrink: 0;
   height: 26px;
   padding: 0 9px;
   border: 1px solid #8195ae80;
   border-radius: 7px;
-  background: var(--quote-surface);
+  background: #26334299;
+  backdrop-filter: blur(12px);
   color: var(--text-primary);
   font-size: 11px;
   white-space: nowrap;
