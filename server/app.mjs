@@ -177,10 +177,11 @@ export async function createApp({
         const threadKey = "translation-thread:" + lectureId;
         const deliveryKey = "translation:" + lectureId;
         const threadId = store.meta(threadKey);
-        const delta = store.lectureDelta(deliveryKey);
+        const draftIds = new Set(store.db.prepare("SELECT max(id) AS id FROM captions WHERE session=? AND source_key GLOB '[0-9]*:*' GROUP BY substr(source_key,1,instr(source_key,':')-1)").all(lectureId).map(row => row.id));
+        const delta = store.lectureDelta(deliveryKey).filter(c => !draftIds.has(c.id));
         const targets = new Set(captions.map(c => c.id));
         // A new translation thread receives the lecture so far; resumed threads get corrections and additions.
-        const context = (threadId ? delta : store.captions(100000)).filter(c => !targets.has(c.id))
+        const context = (threadId ? delta : store.captions(100000)).filter(c => !targets.has(c.id) && !draftIds.has(c.id))
           .map(({ id, text }) => ({ id, text }));
         translationPending.clear();
         try {
@@ -695,6 +696,8 @@ export async function createApp({
         ) {
           let changed = false;
           const changedKeys = new Set();
+          const latestCaption = () => store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key LIKE ? ORDER BY id DESC LIMIT 1").get(store.id, `${message.tabId}:%`);
+          const previousHead = latestCaption();
           store.adoptNativeCaptions(message.tabId, message.items.slice(0, 100));
           for (const item of message.items.slice(0, 100))
             if (typeof item.key === "string" && typeof item.text === "string") {
@@ -710,9 +713,16 @@ export async function createApp({
               changed = itemChanged || changed;
             }
           if (changed) {
+            const head = latestCaption();
+            // Teams exposes utterance identity, but no verified final flag. Keep the
+            // latest utterance out of translation until a subsequent ID arrives.
+            if (previousHead && previousHead.id !== head?.id) {
+              const completed = store.db.prepare("SELECT id,text FROM captions WHERE id=? AND session=?").get(previousHead.id, store.id);
+              if (completed) translationPending.set(completed.id, completed);
+            }
             for (const key of changedKeys) {
               const row = store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
-              translationPending.set(row.id, row);
+              if (row.id !== head?.id) translationPending.set(row.id, row);
             }
             translatePending();
             enqueue(understand);

@@ -51,7 +51,7 @@ test("字幕の途中修正と重複を整理する", () => {
   }
 });
 
-test("字幕は即翻訳、300語で要約、質問は同じスレッドで継続する", async (t) => {
+test("字幕は次の発言で翻訳、300語で要約、質問は同じスレッドで継続する", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "fde-test-"));
   class Ai extends EventEmitter {
     status = { ready: true, auth: "chatgpt", model: "test" };
@@ -118,12 +118,13 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   ws.send(JSON.stringify({ type: "tabs", tabs: [{ id: 12, title: "Teams" }] }));
   await wait(() => app.state().selectedTab === 12);
   let captionText = "An idempotent API produces the same result.";
+  let nextUtterance = false;
   const caption = () =>
     ws.send(
       JSON.stringify({
         type: "captions",
         tabId: 12,
-        items: [{ key: "1", text: captionText }],
+        items: [{ key: "1", text: captionText }, ...(nextUtterance ? [{ key: "live-tail", text: "." }] : [])],
       }),
     );
   caption();
@@ -148,8 +149,20 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   await wait(() => screenRequests === 1);
   caption();
   await wait(() => app.state().captionCount === 1);
+  assert.equal(translator.prompts.length, 0);
+  captionText = "An idempotent API produces the same output.";
+  caption();
+  await wait(() => app.state().captions[0].text === captionText);
+  assert.equal(translator.prompts.length, 0);
+  nextUtterance = true;
+  caption();
   await wait(() => app.state().captions[0].translation === "日本語訳です。");
   assert.equal(translator.prompts.length, 1);
+  const firstTranslation = JSON.parse(translator.prompts[0].slice(translator.prompts[0].indexOf("\n") + 1));
+  assert.equal(firstTranslation.captions.length, 1);
+  assert.equal(firstTranslation.captions[0].text, captionText);
+  assert.deepEqual(firstTranslation.context, []);
+  assert.equal(app.state().captions.at(-1).translation, null);
   assert.equal(app.state().pendingWords, 7);
   await app.understand();
   assert.equal(ai.prompts.length, 0);
@@ -211,7 +224,7 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   await post("chats/select", { id: previousChat });
   assert.equal(app.store.nativeThread(), previousThread);
   assert.equal(app.store.messages().filter((m) => m.role === "user").length, 2);
-  assert.equal(app.state().captionCount, 1);
+  assert.equal(app.state().captionCount, 2);
   await post("capture", { enabled: false });
   ai.summaryText = '現在はAPIの冪等性を説明しています。\n\n> An idempotent API produces the same result.\n\n同じ操作を繰り返しても結果が変わらないという意味です。';
   const manual = await post("summary", {});
@@ -231,9 +244,9 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   assert.equal((await post("microphone/chunk", chunk)).status, 200);
   await wait(() => app.state().captions.at(-1)?.translation != null);
   assert.equal(app.state().captionSource, "microphone");
-  assert.equal(app.state().captionCount, 2);
+  assert.equal(app.state().captionCount, 3);
   assert.equal((await post("microphone/chunk", chunk)).status, 200);
-  assert.equal(app.state().captionCount, 2);
+  assert.equal(app.state().captionCount, 3);
   await post("capture", { enabled: false });
   assert.equal((await post("microphone/chunk", { ...chunk, sequence: 1 })).status, 409);
   const previousLecture = app.state().sessionId;
@@ -256,14 +269,14 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   caption();
   await new Promise(r => setTimeout(r, 20));
   assert.equal(app.state().captionCount, 0);
-  ws.send(JSON.stringify({ type: "captions", tabId: 12, items: [{ key: "new-lecture", text: "A separate lecture about deployment." }] }));
+  ws.send(JSON.stringify({ type: "captions", tabId: 12, items: [{ key: "new-lecture", text: "A separate lecture about deployment." }, { key: "new-tail", text: "." }] }));
   await wait(() => app.state().captions[0]?.translation != null);
   assert.notEqual(translator.threads.at(-1), translationThread);
   const translationPayload = JSON.parse(translator.prompts.at(-1).slice(translator.prompts.at(-1).indexOf("\n") + 1));
   assert.deepEqual(translationPayload.context, []);
   assert.doesNotMatch(translator.prompts.at(-1), /idempotent/);
   const restored = await (await post("lectures/select", { id: previousLecture })).json();
-  assert.equal(restored.state.captionCount, 2);
+  assert.equal(restored.state.captionCount, 3);
   assert.equal(restored.state.summary, oldSummary);
   assert.equal(app.store.nativeThread(), previousThread);
   await post("capture", { enabled: true });
@@ -274,7 +287,7 @@ test("字幕は即翻訳、300語で要約、質問は同じスレッドで継�
   const renamed = await (await post("lectures/rename", { id: previousLecture, title: "  Day 14 pytest  " })).json();
   assert.equal(renamed.state.lectureTitle, "Day 14 pytest");
   assert.equal(renamed.state.sessionId, previousLecture);
-  assert.equal(renamed.state.captionCount, 2);
+  assert.equal(renamed.state.captionCount, 3);
   assert.equal(app.store.nativeThread(), previousThread);
   assert.equal((await post("lectures/rename", { id: previousLecture, title: " " })).status, 400);
   ws.close();
