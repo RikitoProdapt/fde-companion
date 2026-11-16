@@ -60,6 +60,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
     images = [];
     counter = 0;
     summaryText = '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。';
+    summaryGate = null;
     async start() {}
     async ask(prompt, options = {}) {
       this.prompts.push(prompt);
@@ -70,10 +71,12 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
       const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
       if (payload.captions)
         return JSON.stringify({ translations: payload.captions.map((c) => ({ id: c.id, translation: "日本語訳です。" })) });
-      if (payload.request.type === "summary")
+      if (payload.request.type === "summary") {
+        await this.summaryGate;
         return JSON.stringify({
           summary: this.summaryText,
         });
+      }
       return "冪等性の説明です。";
     }
     close() {}
@@ -250,13 +253,25 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   const { session } = await (await post("microphone/start", {})).json();
   await post("capture", { enabled: true });
   await wait(() => configs.at(-1)?.screenEnabled === true && configs.at(-1)?.enabled === false);
+  let finishSummary;
+  ai.summaryGate = new Promise(resolve => { finishSummary = resolve; });
+  assert.equal((await post("summary", {})).status, 202);
+  await wait(() => app.state().busy === "summary");
+  const callsDuringSummary = ai.prompts.length;
   assert.equal((await post("chat", { text: "画面のコードを説明して", captureScreen: true })).status, 202);
+  await wait(() => JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen.status === "captured");
+  assert.equal(app.state().busy, "summary");
+  assert.equal(ai.prompts.length, callsDuringSummary, "撮影だけがAIの順番待ちより先に完了する");
+  const capturedAtSubmission = JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen.frameId;
+  finishSummary();
+  ai.summaryGate = null;
   await wait(() => !app.state().busy && ai.images.at(-1) === "data:image/jpeg;base64,ZnJlc2g=");
   assert.equal(app.store.nativeThread(), previousThread);
   const screenQuestion = app.store.messages().findLast(message => message.role === "user");
   const attachment = JSON.parse(screenQuestion.context).screen;
   assert.equal(attachment.status, "sent");
   assert.equal(typeof attachment.frameId, "string");
+  assert.equal(attachment.frameId, capturedAtSubmission);
   const screenUrl = `http://127.0.0.1:44318/api/messages/${screenQuestion.id}/screen`;
   assert.equal((await fetch(screenUrl)).status, 401);
   const savedScreen = await fetch(screenUrl, { headers: { "X-Local-Token": app.token } });
@@ -264,9 +279,16 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal((await savedScreen.json()).image, "data:image/jpeg;base64,ZnJlc2g=");
   const assistantId = app.store.messages().at(-1).id;
   assert.equal((await fetch(`http://127.0.0.1:44318/api/messages/${assistantId}/screen`, { headers: { "X-Local-Token": app.token } })).status, 404);
+  ai.summaryGate = new Promise(resolve => { finishSummary = resolve; });
+  await post("summary", {});
+  await wait(() => app.state().busy === "summary");
   const callsBeforeMissingScreen = ai.prompts.length;
   captureReady = false;
   await post("chat", { text: "画面を確認して", captureScreen: true });
+  await wait(() => JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen.status === "failed");
+  assert.equal(app.state().busy, "summary", "取得失敗もAIの完了を待たずに表示する");
+  finishSummary();
+  ai.summaryGate = null;
   await wait(() => app.store.messages().at(-1)?.text.includes("共有画面を取得できません"));
   assert.equal(ai.prompts.length, callsBeforeMissingScreen);
   assert.deepEqual(JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen, { status: "failed" });

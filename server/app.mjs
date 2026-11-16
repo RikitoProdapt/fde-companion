@@ -563,28 +563,45 @@ export async function createApp({
       notify("message-context", { id: user.id, context: user.context });
     };
     notify("message", { message: user });
+    const abort = new AbortController();
+    // Capture the screen at submission time, independently of the AI turn queue.
+    // Settle errors here too: the queued turn may not consume the result yet.
+    screenStatus("capturing");
+    const screenResult = captureScreen ? captureCurrentScreen(abort.signal).then(
+      frame => {
+        if (epoch !== generation || chatEpoch !== chatGeneration) {
+          screenStatus("cancelled");
+          return { error: new Error("回答を停止しました。") };
+        }
+        capturedFrame = frame;
+        screenStatus("captured");
+        return { frame };
+      },
+      error => {
+        screenStatus(abort.signal.aborted ? "cancelled" : "failed");
+        return { error };
+      },
+    ) : Promise.resolve({});
     pendingQuestions++;
     // Keep turns in order in the same native thread. A question runs immediately
     // after an in-flight summary, ahead of any further automatic work.
     enqueue(async () => {
       if (epoch !== generation || chatEpoch !== chatGeneration) {
+        abort.abort();
         screenStatus("cancelled");
         pendingQuestions--;
         return;
       }
       busy = "answer";
-      const abort = new AbortController();
       currentAbort = abort;
       const assistant = store.message("assistant", "", evidence);
       notify("message", { message: assistant });
       update();
       let answer = "";
       try {
-        screenStatus("capturing");
-        const currentFrame = captureScreen ? await captureCurrentScreen(abort.signal) : undefined;
+        const { frame: currentFrame, error: captureError } = await screenResult;
+        if (captureError) throw captureError;
         if (currentFrame) {
-          capturedFrame = currentFrame;
-          screenStatus("captured");
           evidence.frameAt = currentFrame.at;
           store.updateMessageContext(assistant.id, evidence);
         }
