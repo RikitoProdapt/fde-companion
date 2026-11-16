@@ -129,7 +129,7 @@ export async function createApp({
     const frame = store.frame({ hash, image, scene: typeof scene === "string" && scene.length <= 128 ? scene : null });
     store.meta("shared-frame:" + store.id, frame.id);
     screen = true;
-    store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND image IS NOT NULL AND importance IS NULL AND id NOT IN (SELECT frame_id FROM frame_deliveries WHERE kind='sent') AND id NOT IN (SELECT value FROM meta WHERE key LIKE 'frame:%') AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id);
+    store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND image IS NOT NULL AND importance IS NULL AND id NOT IN (SELECT frame_id FROM frame_deliveries WHERE kind='sent') AND id NOT IN (SELECT value FROM meta WHERE key LIKE 'frame:%') AND id NOT IN (SELECT json_extract(context,'$.screen.frameId') FROM messages WHERE session=? AND json_valid(context) AND json_extract(context,'$.screen.frameId') IS NOT NULL) AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id, store.id);
     update();
     return frame;
   }
@@ -367,6 +367,14 @@ export async function createApp({
     next();
   });
   app.get("/api/lectures", (_req, res) => res.json({ lectures: store.sessions() }));
+  app.get("/api/messages/:id/screen", (req, res) => {
+    const message = store.db.prepare("SELECT session,context FROM messages WHERE id=? AND role='user'").get(req.params.id);
+    let frameId;
+    try { frameId = JSON.parse(message?.context || "null")?.screen?.frameId; } catch { /* Legacy messages may have no attachment metadata. */ }
+    const frame = typeof frameId === "string" ? store.db.prepare("SELECT image,at FROM frames WHERE id=? AND session=? AND image IS NOT NULL").get(frameId, message.session) : null;
+    if (!frame) return res.status(404).json({ error: "この質問の画像はありません。" });
+    res.json(frame);
+  });
   app.post("/api/lectures/rename", (req, res) => {
     const { id, title } = req.body;
     const name = typeof title === "string" ? title.replace(/\s+/g, " ").trim() : "";
@@ -547,13 +555,20 @@ export async function createApp({
       captionCount: store.captions(100000).length,
       frameAt: frame?.at || null,
     };
-    const user = store.message("user", text);
+    const user = store.message("user", text, captureScreen ? { screen: { status: "waiting" } } : null);
+    let capturedFrame = null;
+    const screenStatus = status => {
+      if (!captureScreen) return;
+      user.context = store.updateMessageContext(user.id, { screen: { status, ...(capturedFrame ? { frameId: capturedFrame.id, at: capturedFrame.at } : {}) } });
+      notify("message-context", { id: user.id, context: user.context });
+    };
     notify("message", { message: user });
     pendingQuestions++;
     // Keep turns in order in the same native thread. A question runs immediately
     // after an in-flight summary, ahead of any further automatic work.
     enqueue(async () => {
       if (epoch !== generation || chatEpoch !== chatGeneration) {
+        screenStatus("cancelled");
         pendingQuestions--;
         return;
       }
@@ -565,10 +580,13 @@ export async function createApp({
       update();
       let answer = "";
       try {
+        screenStatus("capturing");
         const currentFrame = captureScreen ? await captureCurrentScreen(abort.signal) : undefined;
         if (currentFrame) {
+          capturedFrame = currentFrame;
+          screenStatus("captured");
           evidence.frameAt = currentFrame.at;
-          store.db.prepare("UPDATE messages SET context=? WHERE id=?").run(JSON.stringify(evidence), assistant.id);
+          store.updateMessageContext(assistant.id, evidence);
         }
         const result = await lectureTurn(
           { type: "question", text },
@@ -591,10 +609,12 @@ export async function createApp({
           },
         );
         if (epoch === generation && chatEpoch === chatGeneration) {
+          screenStatus("sent");
           store.updateMessage(assistant.id, result);
           notify("complete", { id: assistant.id, text: result });
         }
       } catch (e) {
+        if (!capturedFrame) screenStatus(abort.signal.aborted ? "cancelled" : "failed");
         if (epoch === generation && chatEpoch === chatGeneration) {
           const text = (answer ? answer + "\n\n" : "") + "⚠ " + e.message;
           store.updateMessage(assistant.id, text);

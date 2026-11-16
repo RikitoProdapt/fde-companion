@@ -210,6 +210,7 @@ function App() {
     if (!res.ok) throw new Error(data.error || "接続に失敗しました。");
     return data;
   }, []);
+  const loadMessageScreen = useCallback((id: string) => api(`messages/${encodeURIComponent(id)}/screen`), [api]);
   useEffect(() => {
     let source: EventSource | undefined,
       disposed = false,
@@ -264,6 +265,8 @@ function App() {
                 m.id === item.id ? { ...m, text: item.text } : m,
               ),
             );
+          if (item.type === "message-context")
+            setMessages(old => old.map(message => message.id === item.id ? { ...message, context: item.context } : message));
           if (item.type === "reset") {
             setMessages(item.messages);
           }
@@ -668,6 +671,7 @@ function App() {
                           </p>
                         )}
                       </div>
+                      {message.role === "user" && <ScreenAttachment message={message} load={loadMessageScreen} />}
                     </div>
                   </article>
                 ))}
@@ -923,6 +927,41 @@ function CollapsedQuote({ children }: { children?: React.ReactNode }) {
     </details>
   );
 }
+
+const ScreenAttachment = React.memo(function ScreenAttachment({ message, load }: { message: Message; load: (id: string) => Promise<{ image: string }> }) {
+  const screen = useMemo(() => {
+    try { return JSON.parse(message.context || "null")?.screen as { status: string; frameId?: string } | undefined; }
+    catch { return undefined; }
+  }, [message.context]);
+  const [image, setImage] = useState("");
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  if (!screen) return null;
+  const labels: Record<string, string> = { waiting: "画面取得待ち", capturing: "画面を取得中", captured: "画面取得済み", sent: "画面付きで送信済み", failed: "画面取得に失敗", cancelled: "画面取得を中止" };
+  const label = labels[screen.status];
+  if (!label) return null;
+  if (!screen.frameId) return <div className="message-screen-status" role="status"><Icon name={screen.status === "failed" ? "warning" : "screen"} size={13} />{label}</div>;
+  return <details className="message-screen" onToggle={async event => {
+    if (!event.currentTarget.open || image || loading) return;
+    setLoading(true); setError(false);
+    try {
+      const result = await load(message.id);
+      if (typeof result.image !== "string" || !result.image.startsWith("data:image/jpeg;base64,")) throw new Error("Invalid screenshot");
+      setImage(result.image);
+    } catch { setError(true); }
+    finally { setLoading(false); }
+  }}>
+    <summary><Icon name="screen" size={13} />{label}</summary>
+    {image ? <>
+      <button type="button" className="screenshot-thumbnail" aria-label="添付した画面を拡大" onClick={() => dialog.current?.showModal()}><img src={image} alt="この質問に添付した共有画面" /></button>
+      <dialog ref={dialog} className="screenshot-preview" aria-label="添付した共有画面" onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
+        <button type="button" className="icon-button" aria-label="画像を閉じる" onClick={() => dialog.current?.close()}><Icon name="close" size={16} /></button>
+        <img src={image} alt="この質問に添付した共有画面" />
+      </dialog>
+    </> : <span className="screenshot-loading" role="status">{error ? "画像を表示できません" : "画像を読み込み中"}</span>}
+  </details>;
+});
 
 function CopyButton({ text, label, className = "", disabled = false }: { text: string; label: string; className?: string; disabled?: boolean }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");

@@ -629,6 +629,77 @@ select:focus-visible,
   margin: 0 0 8px;
   color: #ededed;
 }
+.message-screen,
+.message-screen-status {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--text-primary);
+}
+.message-screen-status,
+.message-screen > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.message-screen > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.message-screen > summary::-webkit-details-marker {
+  display: none;
+}
+.message-screen > summary::after {
+  content: "›";
+  font-size: 16px;
+}
+.message-screen[open] > summary::after {
+  transform: rotate(90deg);
+}
+.screenshot-thumbnail {
+  display: block;
+  margin-top: 8px;
+  padding: 0;
+  border: 1px solid var(--question-border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--code-surface);
+  cursor: zoom-in;
+}
+.screenshot-thumbnail img {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  height: auto;
+}
+.screenshot-loading {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-quote);
+}
+.screenshot-preview {
+  position: fixed;
+  max-width: 96vw;
+  max-height: 96dvh;
+  padding: 38px 10px 10px;
+  border: 1px solid var(--panel-border);
+  border-radius: var(--window-radius);
+  background: var(--panel);
+  color: var(--text-primary);
+}
+.screenshot-preview::backdrop {
+  background: #080c12cc;
+}
+.screenshot-preview > .icon-button {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+}
+.screenshot-preview > img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(96dvh - 50px);
+  object-fit: contain;
+}
 .message.user .markdown {
   color: var(--text-primary);
 }

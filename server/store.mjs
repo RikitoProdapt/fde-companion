@@ -267,6 +267,11 @@ export class Store {
       .prepare("UPDATE messages SET text=? WHERE id=? AND session=?")
       .run(text, id, this.id);
   }
+  updateMessageContext(id, context) {
+    const value = JSON.stringify(context);
+    this.db.prepare("UPDATE messages SET context=? WHERE id=?").run(value, id);
+    return value;
+  }
   saveTranslations(captions, translations) {
     const save = this.db.prepare("INSERT OR REPLACE INTO caption_translations VALUES(?,?,?)");
     for (const row of captions) {
