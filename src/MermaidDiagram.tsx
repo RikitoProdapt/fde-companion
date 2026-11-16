@@ -14,6 +14,7 @@ function getRenderer() {
       theme: "base",
       fontFamily: '"Segoe UI", "Yu Gothic UI", sans-serif',
       themeVariables: {
+        fontSize: "14px",
         darkMode: true,
         background: "#191d25",
         primaryColor: "#354353",
@@ -27,7 +28,7 @@ function getRenderer() {
         textColor: "#f5f5f3",
         edgeLabelBackground: "#191d25",
       },
-      flowchart: { padding: 18, diagramPadding: 16 },
+      flowchart: { padding: 10, diagramPadding: 10, nodeSpacing: 24, rankSpacing: 24, useMaxWidth: false },
     });
     return mermaid;
   });
@@ -48,7 +49,7 @@ export function MermaidDiagram({ source, streaming }: { source: string; streamin
     return () => { cancelled = true; };
   }, [source, streaming]);
 
-  if (svg) return <div className="mermaid-diagram" role="img" aria-label="解説の図" dangerouslySetInnerHTML={{ __html: svg }} />;
+  if (svg) return <div className="mermaid-diagram pane-scroll" role="img" aria-label="解説の図" dangerouslySetInnerHTML={{ __html: svg }} />;
   if (streaming || !failed) return <div className="mermaid-pending">図を作成中…</div>;
   return <pre title="図の構文を確認できませんでした"><code>{source}</code></pre>;
 }

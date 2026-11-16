@@ -493,8 +493,9 @@ summary {
   text-underline-offset: 3px;
 }
 .mermaid-diagram {
-  margin: 14px 0;
-  padding: 14px;
+  margin: 10px 0;
+  padding: 10px;
+  max-height: min(420px, 55vh);
   overflow: auto;
   background: var(--quote-surface);
   border: 1px solid var(--panel-border);
@@ -503,6 +504,8 @@ summary {
 .mermaid-diagram svg {
   display: block;
   margin: auto;
+  max-width: 100%;
+  height: auto;
 }
 .mermaid-diagram svg,
 .mermaid-diagram svg * {
