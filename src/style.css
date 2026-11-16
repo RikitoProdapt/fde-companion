@@ -5,15 +5,15 @@
   color: var(--text-primary);
   background: #080c12;
   --canvas: #080c12;
-  --panel: #30272a;
+  --panel: #25313e;
   --summary-panel: #30273d;
   --toolbar: #34445a;
-  --answer: #43383c;
+  --answer: #37495c;
   --question: #155760;
   --question-border: #68b8bf;
   --question-highlight: #92d5db;
-  --input: #4a3d42;
-  --nav-spectrum: linear-gradient(90deg, #51383f 0%, #514137 16%, #4a4938 32%, #354a3e 48%, #33494b 64%, #394255 82%, #4b3852 100%);
+  --input: #405268;
+  --nav-spectrum: linear-gradient(90deg, #35475c 0%, #344c50 16%, #384c40 32%, #4c4c38 48%, #544438 64%, #533a43 82%, #4b3852 100%);
   --panel-border: #71849d;
   --text-primary: #f5f5f3;
   --text-heading: #ffffff;
@@ -105,7 +105,7 @@ summary {
   min-height: 0;
 }
 .chat-pane {
-  background: var(--panel);
+  background: linear-gradient(135deg, #ffffff05, transparent 55%), var(--panel);
   --chat-gutter: 14px;
   --chat-gutter-end: max(0px, calc(var(--chat-gutter) - var(--chat-scrollbar, 0px)));
   container-type: inline-size;
@@ -784,7 +784,7 @@ summary {
   --window-border: #9e83bb;
 }
 .summary-pane[data-active="subtitles"] { --summary-panel: #402a31; --window-border: #bd818e; }
-.right-window { position: relative; z-index: 2; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-color: var(--window-border); background: var(--summary-panel); border-radius: 14px; box-shadow: none; }
+.right-window { position: relative; z-index: 2; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-color: var(--window-border); background: linear-gradient(135deg, #ffffff05, transparent 55%), var(--summary-panel); border-radius: 14px; box-shadow: none; }
 .right-tabs { position: relative; display: flex; align-items: flex-end; margin: 0 0 -1px; padding: 0 14px; gap: 5px; height: 36px; flex-shrink: 0; background: transparent; border: none; border-radius: 0; overflow: visible; }
 .right-tabs .summary-tab { --tab-accent: #9e83bb; --tab-face: #30273d; }
 .right-tabs .translation-tab { --tab-accent: #bd818e; --tab-face: #402a31; }
@@ -1362,7 +1362,7 @@ summary {
 }
 .message.assistant .message-content {
   padding: 12px 14px 15px;
-  background: var(--answer);
+  background: linear-gradient(135deg, #ffffff05, transparent 65%), var(--answer);
   border: 1px solid #8195ae;
   border-top-color: #a0b7d4;
   border-radius: 4px 14px 14px 14px;
