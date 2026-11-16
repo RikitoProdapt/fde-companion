@@ -794,8 +794,9 @@ summary {
 .right-tabs { position: relative; display: flex; align-items: flex-end; margin: 0 0 -1px; padding: 0 14px; gap: 5px; height: 36px; flex-shrink: 0; background: transparent; border: none; border-radius: 0; overflow: visible; }
 .right-tabs .summary-tab { --tab-accent: #9e83bb; --tab-face: #30273d; }
 .right-tabs .translation-tab { --tab-accent: #bd818e; --tab-face: #402a31; }
-.right-tabs button { position: relative; z-index: 1; height: 36px; padding: 6px 15px 7px; font-size: 14px; font-weight: 650; color: var(--text-primary); background: var(--tab-face); border: 1px solid var(--tab-accent); border-radius: 11px 11px 0 0; transform: none; }
+.right-tabs button { position: relative; z-index: 1; height: 36px; padding: 6px 15px 7px; font-size: 14px; font-weight: 650; color: var(--text-primary); background: var(--tab-face); border: 1px solid var(--tab-accent); border-radius: 11px 11px 0 0; transform: none; box-shadow: none; }
 .right-tabs button::before { content: none; }
+.right-tabs button { white-space: nowrap; }
 .right-tabs button[aria-pressed="true"] { z-index: 3; background: color-mix(in srgb, var(--tab-face) 78%, #000); border-color: var(--tab-accent); border-bottom-color: var(--tab-face); color: var(--text-primary); }
 .right-tabs button[aria-pressed="false"] { color: #c2b8be; }
 .right-tabs button:hover { color: var(--text-primary); }

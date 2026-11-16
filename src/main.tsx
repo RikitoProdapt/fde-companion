@@ -776,7 +776,7 @@ function App() {
         <span />
       </div>
       <aside className="summary-pane" data-active={rightTab}>
-        <nav className="tabs right-tabs" aria-label="右ペインの表示">
+        <nav className="right-tabs" aria-label="右ペインの表示">
           <button className="translation-tab" aria-pressed={rightTab === "subtitles"} onClick={() => setRightTab("subtitles")}><Icon name="translate" size={14} />原文・翻訳</button>
           <button className="summary-tab" aria-pressed={rightTab === "summary"} onClick={() => setRightTab("summary")}><Icon name="notes" size={14} />要約</button>
         </nav>
