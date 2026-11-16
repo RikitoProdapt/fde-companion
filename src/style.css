@@ -853,8 +853,7 @@ summary {
   flex-direction: column;
   overflow: hidden;
   border-color: var(--window-border);
-  background:
-    linear-gradient(135deg, #ffffff05, transparent 55%), var(--summary-panel);
+  background: var(--summary-panel);
   border-radius: 14px;
   box-shadow: none;
 }
@@ -900,12 +899,13 @@ summary {
 }
 .right-tabs button[aria-pressed="true"] {
   z-index: 3;
-  background: color-mix(in srgb, var(--tab-face) 78%, #000);
+  background: var(--tab-face);
   border-color: var(--tab-accent);
   border-bottom-color: var(--tab-face);
   color: var(--text-primary);
 }
 .right-tabs button[aria-pressed="false"] {
+  background: color-mix(in srgb, var(--tab-face) 78%, #000);
   color: #c2b8be;
 }
 .right-tabs button:hover {
