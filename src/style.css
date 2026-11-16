@@ -10,6 +10,8 @@
   --toolbar: #34445a;
   --answer: #383940;
   --question: #155760;
+  --question-border: #68b8bf;
+  --question-highlight: #92d5db;
   --input: #424149;
   --nav-spectrum: linear-gradient(90deg, #51383f 0%, #514137 16%, #4a4938 32%, #354a3e 48%, #33494b 64%, #394255 82%, #4b3852 100%);
   --window-spectrum: linear-gradient(90deg, #934f5933 0%, #9773462b 16%, #90904b26 32%, #4e936526 48%, #4f969b2b 64%, #5b75ae2b 82%, #965da533 100%);
@@ -605,17 +607,17 @@ summary {
   flex-shrink: 0;
   height: 26px;
   padding: 0 9px;
-  border: 1px solid #8195ae80;
+  border: 1px solid color-mix(in srgb, var(--question-border) 80%, transparent);
   border-radius: 7px;
-  background: #26334299;
+  background: linear-gradient(135deg, #ffffff08, transparent), color-mix(in srgb, var(--question) 85%, transparent);
   backdrop-filter: blur(12px);
   color: var(--text-primary);
   font-size: 11px;
   white-space: nowrap;
 }
 .quick-send button:hover:not(:disabled) {
-  background: var(--answer);
-  border-color: #a0b7d4;
+  background: var(--question);
+  border-color: var(--question-highlight);
 }
 .composer {
   display: flex;
@@ -697,12 +699,11 @@ summary {
   opacity: 1;
 }
 .send-button {
-  --send-glass: linear-gradient(145deg, #ffffff9c, #ffffff16 44%, transparent 58%),
-    linear-gradient(125deg, #78d2ef, #aca4ff 53%, #76dfc3);
+  --send-glass: linear-gradient(145deg, #ffffff2e, #ffffff08 48%, transparent 66%), var(--question);
   background: var(--send-glass);
-  color: #1d2434;
-  border-color: #e2edffb3;
-  box-shadow: inset 0 1px 0 #ffffffb3, inset 0 -1px 0 #51608040, 0 2px 5px #00000020;
+  color: var(--text-primary);
+  border-color: var(--question-highlight);
+  box-shadow: inset 0 1px 0 #ffffff45, inset 0 -1px 0 #092c3040;
   backdrop-filter: blur(10px) saturate(130%);
   -webkit-backdrop-filter: blur(10px) saturate(130%);
 }
@@ -712,9 +713,9 @@ summary {
 }
 .send-button:disabled {
   background: var(--send-glass);
-  color: #354153;
-  border-color: #c2d1e880;
-  filter: saturate(45%);
+  color: var(--text-muted);
+  border-color: color-mix(in srgb, var(--question-border) 50%, transparent);
+  filter: saturate(75%);
   opacity: 0.55;
 }
 .stop-square {
@@ -1379,8 +1380,8 @@ summary {
 }
 .message.user .message-content {
   background: linear-gradient(135deg, #ffffff05, transparent), var(--question);
-  border: 1px solid #68b8bf;
-  border-top-color: #92d5db;
+  border: 1px solid var(--question-border);
+  border-top-color: var(--question-highlight);
   box-shadow: 0 4px 14px #00000018;
 }
 .message.user .message-content > small {
