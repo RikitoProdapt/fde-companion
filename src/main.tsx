@@ -789,13 +789,14 @@ function App() {
       >
         <span />
       </div>
-      <aside className="summary-pane glass">
-        <div className="right-pane-heading">
-          <h2>{rightTab === "summary" ? "要約" : "原文・翻訳"}</h2>
+      <aside className="summary-pane" data-active={rightTab}>
         <nav className="tabs right-tabs" aria-label="右ペインの表示">
           <button className="summary-tab" aria-pressed={rightTab === "summary"} onClick={() => setRightTab("summary")}><Icon name="notes" size={14} />要約</button>
           <button className="translation-tab" aria-pressed={rightTab === "subtitles"} onClick={() => setRightTab("subtitles")}><Icon name="translate" size={14} />原文・翻訳</button>
         </nav>
+        <div className="right-window glass">
+        <div className="right-pane-heading">
+          <h2>{rightTab === "summary" ? "要約" : "原文・翻訳"}</h2>
         </div>
         <div className="summary-view" hidden={rightTab !== "summary"}>
         <header className="summary-toolbar">
@@ -881,6 +882,7 @@ function App() {
               ))}
             </div>
 
+        </div>
         </div>
       </aside>
       {selectionAction && <button type="button" className="selection-question"
