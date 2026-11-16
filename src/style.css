@@ -35,7 +35,11 @@
   --quote-surface: #191d25;
   --quote-border: #8b8b8b;
   --code-surface: #10151d;
-  --table-header-surface: #18232f;
+  --table-surface: #121c27;
+  --table-stripe-surface: #192532;
+  --table-border: #5b6c80;
+  --table-grid: #3b4b5f;
+  --table-header-surface: #0c141e;
   --table-header-rule: #74849b;
   --inline-code-surface: #3b3020;
   --summary-toolbar: #433451;
@@ -1496,10 +1500,10 @@ summary {
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
-  border: 1px solid #8fbaff2c;
+  border: 1px solid var(--table-border);
   border-radius: 10px;
   margin: 15px 0 20px;
-  background: #111d3066;
+  background: var(--table-surface);
 }
 .table-scroll table {
   width: 100%;
@@ -1512,7 +1516,7 @@ summary {
   padding: 11px 14px;
   text-align: left;
   vertical-align: top;
-  border-bottom: 1px solid #8fbaff1c;
+  border-bottom: 1px solid var(--table-grid);
 }
 .table-scroll th {
   font-weight: 650;
@@ -1527,13 +1531,13 @@ summary {
 }
 .table-scroll td + td,
 .table-scroll th + th {
-  border-left: 1px solid #8fbaff14;
+  border-left: 1px solid var(--table-grid);
 }
 .table-scroll tr:last-child td {
   border-bottom: 0;
 }
 .table-scroll tbody tr:nth-child(even) {
-  background: #7ca4df08;
+  background: var(--table-stripe-surface);
 }
 /* Global navigation */
 .global-toolbar {
