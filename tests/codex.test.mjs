@@ -2,15 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Codex } from "../server/codex.mjs";
 import { TurnTiming } from "../server/turn-timing.mjs";
+import { LECTURE_INSTRUCTIONS, TRANSLATION_INSTRUCTIONS } from "../server/prompts.mjs";
 
 class FakeTransport extends Codex {
   calls = [];
   turn = 0;
   notifications = [];
   inputs = [];
+  threadInstructions = [];
   async start() { this.status.ready = true; this.status.model = this.model; }
   async rpc(method, params, _timeoutMs, onWritten) {
     this.calls.push([method, params.threadId]);
+    if (method === "thread/start" || method === "thread/resume") this.threadInstructions.push(params.baseInstructions);
     if (method === "thread/start") return { thread: { id: "lecture-a" } };
     if (method === "thread/resume") return { thread: { id: params.threadId } };
     if (method === "turn/start") {
@@ -44,6 +47,17 @@ test("通常の質問用接続の動作は維持する", async () => {
   const client = new FakeTransport();
   await client.ask("question", { threadId: "question-thread" });
   assert.deepEqual(client.calls.map(([method]) => method), ["thread/resume", "turn/start", "thread/unsubscribe"]);
+});
+
+test("コンパニオンの指示は新規・既存スレッドへ適用し、翻訳の指示と分離する", async () => {
+  const client = new FakeTransport();
+  await client.ask("question", { onThread() {} });
+  await client.ask("follow-up", { threadId: "lecture-a" });
+  assert.match(client.threadInstructions[0], /FDEになるための研修のコンパニオン/);
+  assert.deepEqual(client.threadInstructions, [LECTURE_INSTRUCTIONS, LECTURE_INSTRUCTIONS]);
+  const translator = new FakeTransport({ instructions: TRANSLATION_INSTRUCTIONS, reuseThread: true });
+  await translator.ask("translate", { onThread() {} });
+  assert.deepEqual(translator.threadInstructions, [TRANSLATION_INSTRUCTIONS]);
 });
 
 test("候補画像と現在画像を指定した順番で同じ質問に添付する", async () => {
