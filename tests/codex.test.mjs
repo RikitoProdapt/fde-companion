@@ -66,6 +66,30 @@ test("候補画像と現在画像を指定した順番で同じ質問に添付�
   assert.deepEqual(client.inputs[0].filter(item => item.type === "image").map(item => item.url), ["previous-screen", "current-screen"]);
 });
 
+test("スレッド再開中に中断された要約は新しい生成を開始しない", async () => {
+  const client = new FakeTransport(), controller = new AbortController();
+  const rpc = client.rpc.bind(client);
+  client.rpc = async (...args) => {
+    if (args[0] === "thread/resume") controller.abort();
+    return rpc(...args);
+  };
+  await assert.rejects(client.ask("summary", { threadId: "lecture-a", signal: controller.signal }), /停止/);
+  assert.equal(client.calls.some(([method]) => method === "turn/start"), false);
+});
+
+test("中断した要約の遅延通知が次の質問を終了させない", () => {
+  const client = new FakeTransport();
+  client.cancelledTurnId = "old-summary";
+  const job = { threadId: "lecture-a", turnId: "new-question", text: "", final: "" };
+  client.active = job;
+  client.receive({ method: "item/agentMessage/delta", params: { threadId: "lecture-a", turnId: "old-summary", delta: "old" } });
+  client.receive({ method: "turn/completed", params: { threadId: "lecture-a", turn: { id: "old-summary", status: "interrupted" } } });
+  assert.equal(client.active, job);
+  assert.equal(job.text, "");
+  client.receive({ method: "item/agentMessage/delta", params: { threadId: "lecture-a", turnId: "new-question", delta: "answer" } });
+  assert.equal(job.text, "answer");
+});
+
 test("受信停止と再試行を数値化し、本文やエラー文を記録しない", () => {
   let now = 0;
   const timing = new TurnTiming("gpt-6-luna", "low", () => now);

@@ -80,6 +80,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
     counter = 0;
     summaryText = '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。';
     summaryGate = null;
+    summaryAborts = 0;
     async start() {}
     async ask(prompt, options = {}) {
       this.prompts.push(prompt);
@@ -91,7 +92,12 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
       if (payload.captions)
         return JSON.stringify({ translations: payload.captions.map((c) => ({ id: c.id, translation: "日本語訳です。" })) });
       if (payload.request.type === "summary") {
-        await this.summaryGate;
+        if (this.summaryGate) await new Promise((resolve, reject) => {
+          const abort = () => { this.summaryAborts++; reject(new Error("interrupted")); };
+          options.signal?.addEventListener("abort", abort, { once: true });
+          this.summaryGate.then(() => { options.signal?.removeEventListener("abort", abort); resolve(); });
+          if (options.signal?.aborted) abort();
+        });
         return JSON.stringify({
           summary: this.summaryText,
         });
@@ -273,6 +279,25 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   await post("capture", { enabled: true });
   await wait(() => configs.at(-1)?.screenEnabled === true && configs.at(-1)?.enabled === false);
   let finishSummary;
+  const originalCaption = app.store.captions()[0];
+  app.store.caption({ key: originalCaption.source_key, text: originalCaption.text + " " + Array(300).fill("preemption").join(" ") });
+  const beforeInterruptedSummary = app.state().summary;
+  ai.summaryGate = new Promise(resolve => { finishSummary = resolve; });
+  const automatic = app.understand();
+  await wait(() => app.state().busy === "summary");
+  assert.equal((await post("chat", { text: "" })).status, 400);
+  assert.equal(ai.summaryAborts, 0, "不正な質問では自動要約を中断しない");
+  await post("chat", { text: "自動要約より質問を優先して" });
+  await wait(() => !app.state().busy && app.store.messages().at(-1)?.text === "冪等性の説明です。");
+  await automatic;
+  assert.equal(ai.summaryAborts, 1);
+  assert.equal(app.state().summary, beforeInterruptedSummary);
+  assert.equal(app.state().autoError, null);
+  assert.ok(app.state().pendingWords >= 300, "中断した字幕は未要約のまま保持する");
+  finishSummary(); ai.summaryGate = null;
+  await app.understand();
+  assert.equal(app.state().pendingWords, 0, "質問の後で自動要約を再実行できる");
+  app.store.caption({ key: originalCaption.source_key, text: originalCaption.text });
   ai.summaryGate = new Promise(resolve => { finishSummary = resolve; });
   assert.equal((await post("summary", {})).status, 202);
   await wait(() => app.state().busy === "summary");
@@ -280,6 +305,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal((await post("chat", { text: "画面のコードを説明して", captureScreen: true })).status, 202);
   await wait(() => JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen.status === "captured");
   assert.equal(app.state().busy, "summary");
+  assert.equal(ai.summaryAborts, 1, "手動で依頼した要約は中断しない");
   assert.equal(ai.prompts.length, callsDuringSummary, "撮影だけがAIの順番待ちより先に完了する");
   const capturedAtSubmission = JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen.frameId;
   finishSummary();

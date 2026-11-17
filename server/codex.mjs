@@ -177,6 +177,7 @@ export class Codex extends EventEmitter {
       return;
     }
     const p = message.params;
+    if (this.cancelledTurnId && (p?.turnId || p?.turn?.id) === this.cancelledTurnId) return;
     if (!this.active || p?.threadId !== this.active.threadId) return;
     this.active.timing?.notification(message.method, p);
     if (message.method === "item/agentMessage/delta") {
@@ -248,6 +249,7 @@ export class Codex extends EventEmitter {
     if (this.reuseThread) this.loadedThreadId = thread.id;
     if (timing) { timing.record.threadId = thread.id; timing.mark("threadReady"); }
     onThread?.(thread.id);
+    if (signal?.aborted) throw new Error("回答を停止しました。");
     const input = [{ type: "text", text: prompt, text_elements: [] }];
     if (image) input.push({ type: "image", url: image });
     for (const url of images) input.push({ type: "image", url });
@@ -306,6 +308,7 @@ export class Codex extends EventEmitter {
   cancel() {
     const job = this.active;
     if (!job) return;
+    this.cancelledTurnId = job.turnId;
     this.active = null;
     clearTimeout(job.timer);
     if (job.turnId)

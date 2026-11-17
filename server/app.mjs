@@ -73,6 +73,7 @@ export async function createApp({
     screen = false,
     screenHealth = null,
     busy = null,
+    automaticSummary = false,
     queue = Promise.resolve(),
     generation = 0,
     chatGeneration = 0,
@@ -273,6 +274,7 @@ export async function createApp({
       onDelta,
       outputSchema,
     });
+    if (signal?.aborted) throw new Error("回答を停止しました。");
     store.delivered(captions, chatId);
     recordScreens(store, chatId, plan);
     if (frame) store.meta("frame:" + chatId, frame.id);
@@ -292,6 +294,7 @@ export async function createApp({
     const pending = unprocessed.captions;
     const epoch = generation;
     busy = "summary";
+    automaticSummary = !force;
     const abort = new AbortController();
     currentAbort = abort;
     update();
@@ -321,6 +324,7 @@ export async function createApp({
       }
     } finally {
       if (currentAbort === abort) {
+        automaticSummary = false;
         busy = null;
         currentAbort = null;
         update();
@@ -598,8 +602,8 @@ export async function createApp({
       },
     ) : Promise.resolve({});
     pendingQuestions++;
-    // Keep turns in order in the same native thread. A question runs immediately
-    // after an in-flight summary, ahead of any further automatic work.
+    if (busy === "summary" && automaticSummary) currentAbort?.abort();
+    // Interrupt automatic summaries, then keep question turns in thread order.
     enqueue(async () => {
       if (epoch !== generation || chatEpoch !== chatGeneration) {
         abort.abort();
