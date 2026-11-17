@@ -50,7 +50,7 @@ export function SlideGallery({ title, loadList, loadImage, onClose }: {
     return next ? { slide: next, image: "" } : current;
   });
   const back = () => { setSelected(null); requestAnimationFrame(() => selectedButton.current?.focus()); };
-  return <dialog ref={dialog} className="slide-gallery" aria-label="AIに渡した画面" onClose={onClose}
+  return <dialog ref={dialog} className={"slide-gallery" + (selected ? " expanded" : "")} aria-label="AIに渡した画面" onClose={onClose}
     onKeyDown={event => {
       if (!selected || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
       event.preventDefault();
@@ -58,7 +58,7 @@ export function SlideGallery({ title, loadList, loadImage, onClose }: {
     }}
     onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
     <header>
-      <div><strong>AIに渡した画面</strong><span>{title}{!loading && !error ? ` · ${slides.length}枚` : ""}</span></div>
+      <div><strong>{selected ? title : "AIに渡した画面"}</strong><span>{selected ? `${selectedIndex + 1} / ${slides.length} · ${slideTime(selected.slide.at)}` : title + (!loading && !error ? ` · ${slides.length}枚` : "")}</span></div>
       {selected && <button type="button" onClick={back}>一覧へ</button>}
       <button type="button" className="icon-button" aria-label="画面一覧を閉じる" onClick={() => dialog.current?.close()}>×</button>
     </header>
@@ -74,11 +74,8 @@ export function SlideGallery({ title, loadList, loadImage, onClose }: {
                 : previewError ? <div className="error-notice" role="alert">画像を読み込めませんでした。<button onClick={() => setPreviewAttempt(value => value + 1)}>再試行</button></div>
                 : <p role="status">画像を読み込み中</p>}
             </div>
-            <figcaption className="slide-navigation">
-              <button type="button" className="icon-button" aria-label="前の画像" title="前の画像（←）" disabled={selectedIndex <= 0} onClick={() => move(-1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
-              <span>{selectedIndex + 1} / {slides.length} · {slideTime(selected.slide.at)}</span>
-              <button type="button" className="icon-button" aria-label="次の画像" title="次の画像（→）" disabled={selectedIndex >= slides.length - 1} onClick={() => move(1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg></button>
-            </figcaption>
+            <button type="button" className="icon-button slide-previous" aria-label="前の画像" title="前の画像（←）" disabled={selectedIndex <= 0} onClick={() => move(-1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
+            <button type="button" className="icon-button slide-next" aria-label="次の画像" title="次の画像（→）" disabled={selectedIndex >= slides.length - 1} onClick={() => move(1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg></button>
           </figure>}
         </>}
     </div>
