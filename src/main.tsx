@@ -17,6 +17,7 @@ const QUICK_QUESTIONS = [
   { label: "英文を解説", text: "今の英文を解説して" },
   { label: "講義全体", text: "この講義の受信済み原文全体をもとに、冒頭から現時点までを時系列で振り返ってください。要約しすぎず、話題のつながり、説明の内容、具体例、重要なコードを残してください。演習や課題があれば、目的、何を作った・試したか、手順、確認できた結果が分かるようにしてください。要所に根拠の英文を引用し、日本語で説明してください。" },
 ];
+const EXPLAIN_SELECTED_ENGLISH = "選択した英文を引用し、その英文単体で普通どう解釈できるか、語句・文法・言い回しの自然さを解説してください。講義の文脈から補った意味は分けて説明してください。";
 
 type Message = {
   id: string;
@@ -135,6 +136,13 @@ function App() {
   const [questionQuote, setQuestionQuote] = useState("");
   const [screenWithQuestion, setScreenWithQuestion] = useState(false);
   const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number } | null>(null);
+  const selectionPopup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!selectionAction || !selectionPopup.current) return;
+    const width = Math.ceil(selectionPopup.current.getBoundingClientRect().width);
+    const x = Math.max(8, Math.min(selectionAction.x, window.innerWidth - width - 8));
+    if (x !== selectionAction.x) setSelectionAction(current => current ? { ...current, x } : null);
+  }, [selectionAction]);
   const [sending, setSending] = useState(false),
     [starting, setStarting] = useState(false),
     [online, setOnline] = useState(true);
@@ -393,9 +401,9 @@ function App() {
     event.preventDefault();
     await sendQuestion(input, true);
   }
-  async function sendQuestion(value: string, clearDraft = false) {
+  async function sendQuestion(value: string, clearDraft = false, selectedQuote?: string) {
     const question = value.trim();
-    const quote = questionQuote;
+    const quote = selectedQuote ?? questionQuote;
     const text = quote ? quote.split("\n").map(line => "> " + line).join("\n") + "\n\n" + question : question;
     if (!question || sending || !state || !online) return;
     if (text.length > 6000) { setError("引用と質問を合わせて6000文字以内にしてください。"); return; }
@@ -404,7 +412,7 @@ function App() {
     scrollState.current.chat.follow = true;
     try {
       await api("chat", { text, captureScreen: screenWithQuestion && state.capture });
-      setQuestionQuote(current => current === quote ? "" : current);
+      if (selectedQuote === undefined) setQuestionQuote(current => current === quote ? "" : current);
       if (clearDraft) setInput((draft) => draft.trim() === question ? "" : draft);
       textarea.current?.focus();
     } catch (e) {
@@ -918,15 +926,21 @@ function App() {
         </div>
         </div>
       </aside>
-      {selectionAction && <button type="button" className="selection-question"
+      {selectionAction && <div className="selection-question" ref={selectionPopup} role="toolbar" aria-label="選択した文章の操作"
         style={{ left: selectionAction.x, top: selectionAction.y }}
-        onPointerDown={event => event.preventDefault()}
-        onClick={() => {
+        onPointerDown={event => event.preventDefault()}>
+        <button type="button" onClick={() => {
           setQuestionQuote(selectionAction.text);
           setSelectionAction(null);
           window.getSelection()?.removeAllRanges();
           requestAnimationFrame(() => textarea.current?.focus());
-        }}><Icon name="chat" size={14} />引用</button>}
+        }}><Icon name="chat" size={14} />引用</button>
+        <button type="button" title="選択した英文を引用して解説を送信" disabled={sending || !state || !online} onClick={() => {
+          void sendQuestion(EXPLAIN_SELECTED_ENGLISH, false, selectionAction.text);
+          setSelectionAction(null);
+          window.getSelection()?.removeAllRanges();
+        }}><Icon name="translate" size={14} />英語を解説</button>
+      </div>}
     </div>
   );
 }

@@ -1338,14 +1338,21 @@ select:focus-visible,
   z-index: 40;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
+  gap: 2px;
+  padding: 3px;
+  max-width: calc(100vw - 16px);
   border-radius: 9px;
   background: #55436def;
   border: 1px solid #bba0d9;
   color: var(--text-primary);
   backdrop-filter: blur(16px);
   font-size: 12px;
+}
+.selection-question > button {
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
 }
 .subtitle-labels,
 .subtitle-pair {
