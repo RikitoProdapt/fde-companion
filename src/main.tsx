@@ -7,6 +7,7 @@ import remarkBreaks from "remark-breaks";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 import { openMicrophone } from "./microphone.ts";
+import { SlideGallery } from "./SlideGallery.tsx";
 
 const QUICK_QUESTIONS = [
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
@@ -82,6 +83,7 @@ type AppState = {
   frame: { id: string; at: number } | null;
 };
 function App() {
+  const [slidesLecture, setSlidesLecture] = useState<{ id: string; title: string } | null>(null);
   const [lectures, setLectures] = useState<{ id: string; title: string; created: number }[]>([]);
   const [changingLecture, setChangingLecture] = useState(false);
   const [editingLecture, setEditingLecture] = useState<string | null>(null);
@@ -216,6 +218,8 @@ function App() {
     return data;
   }, []);
   const loadMessageScreen = useCallback((id: string) => api(`messages/${encodeURIComponent(id)}/screen`), [api]);
+  const loadSlides = useCallback(() => api(`lectures/${encodeURIComponent(slidesLecture!.id)}/slides`), [api, slidesLecture]);
+  const loadSlide = useCallback((id: string) => api(`lectures/${encodeURIComponent(slidesLecture!.id)}/slides/${encodeURIComponent(id)}`), [api, slidesLecture]);
   useEffect(() => {
     let source: EventSource | undefined,
       disposed = false,
@@ -532,6 +536,8 @@ function App() {
             </div>)}
           </div>
         </details>
+        <button className="icon-button" title="AIに渡した画面" aria-label="AIに渡した画面を開く" disabled={!state || !online}
+          onClick={() => state && setSlidesLecture({ id: state.sessionId, title: state.lectureTitle })}><Icon name="slides" size={17} /></button>
         <nav className="tabs width-presets" aria-label="表示幅のプリセット">
           <button title="質問を広く" aria-label="質問を広く" aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}><Icon name="layout-left" size={18} /></button>
           <button title="左右を半分ずつ" aria-label="左右を半分ずつ" aria-pressed={widthPreset === "balanced"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.5); setWidthPreset("balanced"); }}><Icon name="layout-equal" size={18} /></button>
@@ -646,6 +652,7 @@ function App() {
           )}
         </div>
       </header>
+      {slidesLecture && <SlideGallery title={slidesLecture.title} loadList={loadSlides} loadImage={loadSlide} onClose={() => setSlidesLecture(null)} />}
       <section className="chat-pane glass">
         <main
           className="conversation pane-scroll"
@@ -1126,6 +1133,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     captions: "M4 5h16v14H4zM7 10h4m2 0h4M7 14h3m2 0h5",
     plus: "M12 5v14M5 12h14",
     screen: "M3 4h18v13H3zM8 21h8m-4-4v4",
+    slides: "M7 3h14v14H7zM3 7v14h14M10 13l3-3 5 5M16 7h1",
     play: "m9 5 10 7-10 7Z",
     pause: "M9 5v14m6-14v14",
     arrow: "M12 19V5m-6 6 6-6 6 6",

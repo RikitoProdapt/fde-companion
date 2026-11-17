@@ -367,6 +367,15 @@ export async function createApp({
     next();
   });
   app.get("/api/lectures", (_req, res) => res.json({ lectures: store.sessions() }));
+  app.get("/api/lectures/:id/slides", (req, res) => {
+    const slides = store.db.prepare("SELECT f.id,f.at FROM frames f WHERE f.session=? AND f.image IS NOT NULL AND EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.frame_id=f.id AND d.kind='sent') ORDER BY f.at DESC,f.rowid DESC").all(req.params.id);
+    res.json({ slides });
+  });
+  app.get("/api/lectures/:id/slides/:frameId", (req, res) => {
+    const frame = store.db.prepare("SELECT f.image,f.at FROM frames f WHERE f.session=? AND f.id=? AND f.image IS NOT NULL AND EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.frame_id=f.id AND d.kind='sent')").get(req.params.id, req.params.frameId);
+    if (!frame) return res.status(404).json({ error: "送信済みの画像がありません。" });
+    res.json(frame);
+  });
   app.get("/api/messages/:id/screen", (req, res) => {
     const message = store.db.prepare("SELECT session,context FROM messages WHERE id=? AND role='user'").get(req.params.id);
     let frameId;

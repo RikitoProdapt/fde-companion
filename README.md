@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.36時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.37時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 ## 動作範囲と厳守事項
 
@@ -65,6 +65,10 @@ AIへ渡すときにもローカルで画像を比較し、既出画像やカー
 
 ユーザー発言に取得・送信状態を表示します。取得済みの表示を開くと画像を読み込み、クリックで拡大できます。AI待機中でも撮影済み画像を確認できます。画像は履歴・状態配信に埋め込まず、認証付きの画像APIで取得します。
 
+講義名の横の画像一覧アイコンから、その講義でAIへ渡した記録のある画像を新しい順に表示します。時刻付きのサムネイルを押すと拡大し、「一覧へ」で戻れます。取得しただけの画像や差分判定で送信を省いた画像は含めず、同じ画像IDは複数スレッドへ渡していても1件にまとめます。過去の講義は講義一覧から選んで確認できます。記録はAI処理が正常終了した時点で保存するため、処理中・失敗した依頼の画像や、送信記録のない旧版の画像は一覧に含みません。話題・要約との自動紐付けは行いません。
+
+一覧APIは `GET /api/lectures/:id/slides`、個別画像は `GET /api/lectures/:id/slides/:frameId` です。どちらもローカル認証が必要です。一覧には画像本文を含めず、ダイアログ内で見えるサムネイルから画像を読み込みます。追加のAI呼び出しはありません。
+
 ## 起動と設定
 
 必要なものはNode.js 24以降、ChromeまたはEdge、ChatGPTで認証したCodex CLIです。PCマイクを使う初回準備にはPythonとネット接続も必要です。
@@ -89,6 +93,7 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 | ファイル | 役割 |
 |---|---|
 | `src/main.tsx` | 画面、操作、SSE反映、スクロール、添付画像の表示 |
+| `src/SlideGallery.tsx` | AIへ渡した画面の講義別一覧・遅延読み込み・拡大 |
 | `src/style.css` | 共通変数・部品・ペインのスタイル |
 | `src/microphone.ts` / `public/microphone-worklet.js` | PCマイク取得・音声チャンク化 |
 | `src/markdown.ts` / `src/MermaidDiagram.tsx` | Markdown処理・図の描画 |

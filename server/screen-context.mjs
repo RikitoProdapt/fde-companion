@@ -79,6 +79,7 @@ export function selectScreens(store, chatId, current, forceCurrent = false) {
 
 export function recordScreens(store, chatId, plan) {
   const save = store.db.prepare("INSERT OR REPLACE INTO frame_deliveries VALUES(?,?,?)");
-  for (const frame of plan.covered) save.run(chatId, frame.id, "covered");
+  const covered = store.db.prepare("INSERT OR IGNORE INTO frame_deliveries VALUES(?,?,'covered')");
+  for (const frame of plan.covered) covered.run(chatId, frame.id);
   for (const frame of plan.selected) save.run(chatId, frame.id, "sent");
 }

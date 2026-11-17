@@ -36,6 +36,8 @@ test("前の未送信候補と現在画面を最大2枚選び、既出候補を�
     assert.equal(selectScreens(store, store.chatId, cursor).selected.length, 0);
     assert.equal(selectScreens(store, store.chatId, cursor, true).selected[0].role, "requested-current");
     assert.equal(selectScreens(store, store.chatId, current).selected.length, 0);
+    recordScreens(store, store.chatId, selectScreens(store, store.chatId, current));
+    assert.equal(store.db.prepare("SELECT kind FROM frame_deliveries WHERE chat=? AND frame_id=?").get(store.chatId, current.id).kind, "sent", "同じ画面の再送を省いても送信済み記録は消さない");
   } finally { store.close(); }
 });
 
