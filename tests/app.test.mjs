@@ -6,8 +6,27 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { once, EventEmitter } from "node:events";
 import { WebSocket } from "ws";
-import { Store } from "../server/store.mjs";
+import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
+
+test("講義の日付はインド時間の午前0時で変わり、過去講義の選択で巻き戻らない", () => {
+  const store = new Store(":memory:");
+  try {
+    const before = Date.parse("2026-11-16T18:29:59Z");
+    const after = Date.parse("2026-11-16T18:30:00Z");
+    store.db.prepare("UPDATE sessions SET created=? WHERE id=?").run(before, store.id);
+    assert.equal(lectureDate(before), "2026/11/16");
+    assert.equal(lectureDate(after), "2026/11/17");
+    assert.equal(store.needsDailyLecture(before), false);
+    assert.equal(store.needsDailyLecture(after), true);
+    store.meta("lecture-day", lectureDate(after));
+    assert.equal(store.needsDailyLecture(after), false);
+    assert.equal(store.needsDailyLecture(Date.parse("2026-11-17T18:30:00Z")), true);
+    store.meta("lecture-day", lectureDate(before));
+    store.db.prepare("UPDATE sessions SET created=? WHERE id=?").run(after, store.id);
+    assert.equal(store.needsDailyLecture(after), false, "既に手動作成した当日の講義はそのまま使う");
+  } finally { store.close(); }
+});
 
 test("字幕の途中修正と重複を整理する", () => {
   const store = new Store(":memory:");
@@ -344,5 +363,25 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal(renamed.state.captionCount, 3);
   assert.equal(app.store.nativeThread(), previousThread);
   assert.equal((await post("lectures/rename", { id: previousLecture, title: " " })).status, 400);
+  await post("capture", { enabled: false });
+  const todayCount = app.store.sessions().length;
+  await post("lectures/today", {});
+  assert.equal(app.store.sessions().length, todayCount, "同じ日は新規作成しない");
+  app.store.meta("lecture-day", lectureDate(Date.now() - 86400000));
+  app.store.db.prepare("UPDATE sessions SET created=? WHERE id=?").run(Date.now() - 86400000, app.store.id);
+  const daily = await (await post("lectures/today", {})).json();
+  assert.notEqual(daily.state.sessionId, previousLecture);
+  assert.equal(daily.state.lectureTitle, lectureDate() + " 講義");
+  assert.equal(daily.state.captionCount, 0);
+  assert.equal(daily.state.summary, "");
+  assert.equal(app.store.nativeThread(), undefined);
+  assert.equal(daily.messages.some(message => message.role === "user"), false);
+  assert.equal(app.store.sessions().length, todayCount + 1);
+  const sameDay = await (await post("lectures/today", {})).json();
+  assert.equal(sameDay.state.sessionId, daily.state.sessionId);
+  await post("lectures/select", { id: previousLecture });
+  const historical = await (await post("lectures/today", {})).json();
+  assert.equal(historical.state.sessionId, previousLecture, "同じ日に過去講義を選んでも自動で戻さない");
+  assert.equal(app.store.nativeThread(), previousThread);
   ws.close();
 });

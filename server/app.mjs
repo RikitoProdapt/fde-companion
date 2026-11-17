@@ -6,7 +6,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
-import { Store } from "./store.mjs";
+import { Store, lectureDate } from "./store.mjs";
 import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
@@ -384,7 +384,7 @@ export async function createApp({
     update();
     res.json({ state: state(), lectures: store.sessions() });
   });
-  async function switchLecture(req, res, create) {
+  async function switchLecture(req, res, create, daily = false) {
     const id = req.body.id;
     if (!create && !store.sessions().some(row => row.id === id)) return res.status(404).json({ error: "講義が見つかりません。" });
     switchingLecture = true;
@@ -403,6 +403,7 @@ export async function createApp({
       await enqueue(() => {
         if (create) store.newSession();
         store.activate(create ? store.id : id);
+        if (daily) store.meta("lecture-day", lectureDate());
         lastAuto = 0;
         autoError = null;
         autoErrorUntil = 0;
@@ -420,6 +421,11 @@ export async function createApp({
   }
   app.post("/api/lectures/new", (req, res) => switchLecture(req, res, true));
   app.post("/api/lectures/select", (req, res) => switchLecture(req, res, false));
+  app.post("/api/lectures/today", (req, res) => {
+    if (store.needsDailyLecture()) return switchLecture(req, res, true, true);
+    store.meta("lecture-day", lectureDate());
+    res.json({ state: state(), messages: store.messages() });
+  });
   app.get("/api/bootstrap", (_req, res) =>
     res.json({
       token,

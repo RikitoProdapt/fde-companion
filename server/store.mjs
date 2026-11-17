@@ -2,6 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 export const wordCount = (text) =>
   (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) || []).length;
+export const lectureDate = (at = Date.now()) => new Date(at).toLocaleDateString("ja-JP", {
+  timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 export class Store {
   constructor(path) {
@@ -109,11 +112,15 @@ export class Store {
     this.id = randomUUID();
     this.db
       .prepare("INSERT INTO sessions(id,title,created) VALUES(?,?,?)")
-      .run(this.id, new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }) + " 講義", Date.now());
+      .run(this.id, lectureDate() + " 講義", Date.now());
     this.db
       .prepare("INSERT OR REPLACE INTO meta VALUES(?,?)")
       .run("active", this.id);
     return this.id;
+  }
+  needsDailyLecture(at = Date.now()) {
+    const today = lectureDate(at);
+    return lectureDate(this.session().created) !== today && this.meta("lecture-day") !== today;
   }
   session() {
     return this.db.prepare("SELECT * FROM sessions WHERE id=?").get(this.id);

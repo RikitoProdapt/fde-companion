@@ -225,8 +225,10 @@ function App() {
         const data = await api("bootstrap");
         if (disposed) return;
         token.current = data.token;
-        setState(data.state);
-        setMessages(data.messages);
+        const today = await api("lectures/today", {});
+        if (disposed) return;
+        setState(today.state);
+        setMessages(today.messages);
         setExtensionPath(data.extensionPath);
         const handshake = () =>
           window.postMessage(
