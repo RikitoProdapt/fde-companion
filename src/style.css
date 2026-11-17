@@ -792,6 +792,25 @@ select:focus-visible,
   color: var(--text-muted);
   font-size: 12px;
 }
+.slide-image {
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+}
+.slide-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.slide-navigation > span {
+  min-width: 140px;
+  font-variant-numeric: tabular-nums;
+}
+.slide-navigation > .icon-button {
+  border: 1px solid var(--panel-border);
+  background: var(--code-surface);
+}
 .message.user .markdown {
   color: var(--text-primary);
 }

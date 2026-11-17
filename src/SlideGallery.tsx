@@ -18,6 +18,9 @@ export function SlideGallery({ title, loadList, loadImage, onClose }: {
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [selected, setSelected] = useState<{ slide: Slide; image: string } | null>(null);
+  const [previewError, setPreviewError] = useState(false);
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const expanded = useRef<HTMLElement>(null);
   const selectedButton = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   useEffect(() => {
@@ -28,8 +31,31 @@ export function SlideGallery({ title, loadList, loadImage, onClose }: {
       .finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; };
   }, [loadList, attempt]);
+  useEffect(() => { expanded.current?.focus({ preventScroll: true }); }, [selected?.slide.id, selected?.image]);
+  useEffect(() => {
+    if (!selected || selected.image) return;
+    let disposed = false;
+    const id = selected.slide.id;
+    setPreviewError(false);
+    loadImage(id).then(data => {
+      if (!data.image.startsWith("data:image/jpeg;base64,")) throw new Error("Invalid image");
+      if (!disposed) setSelected(current => current?.slide.id === id ? { ...current, image: data.image } : current);
+    }).catch(() => { if (!disposed) setPreviewError(true); });
+    return () => { disposed = true; };
+  }, [selected?.slide.id, selected?.image, loadImage, previewAttempt]);
+  const selectedIndex = selected ? slides.findIndex(slide => slide.id === selected.slide.id) : -1;
+  const move = (direction: number) => setSelected(current => {
+    if (!current) return current;
+    const next = slides[slides.findIndex(slide => slide.id === current.slide.id) + direction];
+    return next ? { slide: next, image: "" } : current;
+  });
   const back = () => { setSelected(null); requestAnimationFrame(() => selectedButton.current?.focus()); };
   return <dialog ref={dialog} className="slide-gallery" aria-label="AIに渡した画面" onClose={onClose}
+    onKeyDown={event => {
+      if (!selected || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+      event.preventDefault();
+      move(event.key === "ArrowLeft" ? -1 : 1);
+    }}
     onClick={event => { if (event.target === event.currentTarget) dialog.current?.close(); }}>
     <header>
       <div><strong>AIに渡した画面</strong><span>{title}{!loading && !error ? ` · ${slides.length}枚` : ""}</span></div>
@@ -42,7 +68,18 @@ export function SlideGallery({ title, loadList, loadImage, onClose }: {
         : <>
           <div className="slide-grid" hidden={!!selected}>{slides.map(slide => <SlideThumbnail key={slide.id} slide={slide} load={loadImage}
             onOpen={(image, button) => { selectedButton.current = button; setSelected({ slide, image }); }} />)}</div>
-          {selected && <figure className="slide-expanded"><img src={selected.image} alt={`AIに渡した画面 ${slideTime(selected.slide.at)}`} /><figcaption>{slideTime(selected.slide.at)}</figcaption></figure>}
+          {selected && <figure className="slide-expanded" ref={expanded} tabIndex={-1}>
+            <div className="slide-image">
+              {selected.image ? <img src={selected.image} alt={`AIに渡した画面 ${slideTime(selected.slide.at)}`} />
+                : previewError ? <div className="error-notice" role="alert">画像を読み込めませんでした。<button onClick={() => setPreviewAttempt(value => value + 1)}>再試行</button></div>
+                : <p role="status">画像を読み込み中</p>}
+            </div>
+            <figcaption className="slide-navigation">
+              <button type="button" className="icon-button" aria-label="前の画像" title="前の画像（←）" disabled={selectedIndex <= 0} onClick={() => move(-1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></button>
+              <span>{selectedIndex + 1} / {slides.length} · {slideTime(selected.slide.at)}</span>
+              <button type="button" className="icon-button" aria-label="次の画像" title="次の画像（→）" disabled={selectedIndex >= slides.length - 1} onClick={() => move(1)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg></button>
+            </figcaption>
+          </figure>}
         </>}
     </div>
   </dialog>;
