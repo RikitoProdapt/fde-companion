@@ -1,6 +1,12 @@
 // Repair only table-shaped lines whose row boundaries were flattened. Never
 // rewrite fenced code or ordinary text containing pipes.
 export function normalizeMarkdown(text: string): string {
+  // Convert LaTeX delimiters before Markdown consumes their backslashes.
+  // Fenced and inline code are matched first and kept verbatim.
+  text = text.replace(
+    /^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n|$)[\s\S]*?(?:^ {0,3}\1[ \t]*(?=\n|$)|$(?![\s\S]))|(`+)[\s\S]*?\2|\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)/gm,
+    (source, fence, inline, display, math) => fence || inline ? source : display !== undefined ? `\n\n$$\n${display.trim()}\n$$\n\n` : `$${math}$`,
+  );
   let fence: string | null = null;
   return text
     .split(/\r?\n/)

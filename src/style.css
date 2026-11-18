@@ -1112,6 +1112,17 @@ select:focus-visible,
   color: #e7e7e7;
 }
 /* Markdown, quotes, tables and diagrams */
+.markdown .katex {
+  font-size: 1.1em;
+  color: inherit;
+}
+.markdown .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: var(--paragraph-gap) 0;
+  padding: 4px 0;
+}
 .markdown p {
   margin: 0 0 var(--paragraph-gap);
   line-height: var(--body-leading);

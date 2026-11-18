@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { MermaidDiagram } from "./MermaidDiagram.tsx";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import rehypeKatex from "rehype-katex";
+import "katex/dist/katex.min.css";
 import remarkBreaks from "remark-breaks";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
@@ -1178,7 +1181,8 @@ const MarkdownText = React.memo(function MarkdownText({ text, streaming = false,
   }), [streaming]);
   return (
     <ReactMarkdown
-      remarkPlugins={preserveLineBreaks ? [remarkGfm, remarkBreaks] : [remarkGfm]}
+      remarkPlugins={preserveLineBreaks ? [remarkGfm, remarkMath, remarkBreaks] : [remarkGfm, remarkMath]}
+      rehypePlugins={[[rehypeKatex, { trust: false, strict: "ignore" }]]}
       components={components}
     >
       {normalizeMarkdown(text)}
