@@ -9,7 +9,7 @@ import { WebSocket } from "ws";
 import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
 
-test("講義の日付はインド時間の午前0時で変わり、過去講義の選択で巻き戻らない", () => {
+test("当日の講義をインド時間の午前0時で検索し、過去講義の選択や旧マーカーに左右されない", () => {
   const store = new Store(":memory:");
   try {
     const before = Date.parse("2026-11-16T18:29:59Z");
@@ -17,14 +17,17 @@ test("講義の日付はインド時間の午前0時で変わり、過去講義�
     store.db.prepare("UPDATE sessions SET created=? WHERE id=?").run(before, store.id);
     assert.equal(lectureDate(before), "2026/11/16");
     assert.equal(lectureDate(after), "2026/11/17");
-    assert.equal(store.needsDailyLecture(before), false);
-    assert.equal(store.needsDailyLecture(after), true);
+    const previous = store.id;
+    assert.equal(store.sessionForDay(before).id, previous);
+    assert.equal(store.sessionForDay(after), undefined);
     store.meta("lecture-day", lectureDate(after));
-    assert.equal(store.needsDailyLecture(after), false);
-    assert.equal(store.needsDailyLecture(Date.parse("2026-11-17T18:30:00Z")), true);
-    store.meta("lecture-day", lectureDate(before));
+    assert.equal(store.sessionForDay(after), undefined);
+    const today = store.newSession();
     store.db.prepare("UPDATE sessions SET created=? WHERE id=?").run(after, store.id);
-    assert.equal(store.needsDailyLecture(after), false, "既に手動作成した当日の講義はそのまま使う");
+    store.activate(previous);
+    assert.equal(store.sessionForDay(after).id, today);
+    assert.equal(store.id, previous, "検索だけでは現在の講義を切り替えない");
+    assert.equal(store.sessionForDay(Date.parse("2026-11-17T18:30:00Z")), undefined);
   } finally { store.close(); }
 });
 
@@ -394,7 +397,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   await post("lectures/today", {});
   assert.equal(app.store.sessions().length, todayCount, "同じ日は新規作成しない");
   app.store.meta("lecture-day", lectureDate(Date.now() - 86400000));
-  app.store.db.prepare("UPDATE sessions SET created=? WHERE id=?").run(Date.now() - 86400000, app.store.id);
+  app.store.db.prepare("UPDATE sessions SET created=?").run(Date.now() - 86400000);
   const daily = await (await post("lectures/today", {})).json();
   assert.notEqual(daily.state.sessionId, previousLecture);
   assert.equal(daily.state.lectureTitle, lectureDate() + " 講義");
@@ -406,8 +409,15 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   const sameDay = await (await post("lectures/today", {})).json();
   assert.equal(sameDay.state.sessionId, daily.state.sessionId);
   await post("lectures/select", { id: previousLecture });
+  assert.equal(app.store.nativeThread(), previousThread, "過去講義の履歴とAIスレッドは復元できる");
   const historical = await (await post("lectures/today", {})).json();
-  assert.equal(historical.state.sessionId, previousLecture, "同じ日に過去講義を選んでも自動で戻さない");
+  assert.equal(historical.state.sessionId, daily.state.sessionId, "アプリを開いたときは既存の当日講義へ戻す");
+  assert.equal(historical.state.chatId, daily.state.chatId);
+  assert.notEqual(historical.state.chatId, previousChat);
+  assert.equal(app.store.nativeThread(), undefined);
+  assert.equal(historical.messages.some(message => message.role === "user"), false);
+  assert.equal(app.store.sessions().length, todayCount + 1, "当日の講義を重複作成しない");
+  await post("lectures/select", { id: previousLecture });
   assert.equal(app.store.nativeThread(), previousThread);
   const slidesUrl = `http://127.0.0.1:44318/api/lectures/${previousLecture}/slides`;
   const localHeaders = { "X-Local-Token": app.token };

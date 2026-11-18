@@ -118,9 +118,9 @@ export class Store {
       .run("active", this.id);
     return this.id;
   }
-  needsDailyLecture(at = Date.now()) {
-    const today = lectureDate(at);
-    return lectureDate(this.session().created) !== today && this.meta("lecture-day") !== today;
+  sessionForDay(at = Date.now()) {
+    const start = Date.parse(lectureDate(at).replaceAll("/", "-") + "T00:00:00+05:30");
+    return this.db.prepare("SELECT id FROM sessions WHERE created>=? AND created<? ORDER BY created DESC,rowid DESC LIMIT 1").get(start, start + 86400000);
   }
   session() {
     return this.db.prepare("SELECT * FROM sessions WHERE id=?").get(this.id);
