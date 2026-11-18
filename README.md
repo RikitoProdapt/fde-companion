@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.48時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.49時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 ## 動作範囲と厳守事項
 
@@ -134,9 +134,9 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 
 ## 保存データと計測
 
-英語ストックは選択文・講義・保存日時をローカルSQLiteの `english_stock` に保存します。同じ講義の同じ選択文は重複保存せず、追加のAI処理は行いません。トップバーのブックマークアイコンから「この講義をエクスポート」「全講義をエクスポート」を選ぶと、講義名と時刻で整理したMarkdownファイルをダウンロードできます。単語帳の編集・削除・復習管理・自動解説生成は追加していません。
+英語ストックは選択文・講義・保存日時をローカルSQLiteの `english_stock` に保存します。同じ講義の同じ選択文は重複保存せず、追加のAI処理は行いません。トップバーのブックマークアイコンから一覧を開き、「この講義」「全講義」で表示を切り替えられます。各行のゴミ箱で個別に削除でき、表示範囲をMarkdownへエクスポートできます。削除失敗時は項目を残してエラーを表示します。編集・復習管理・自動解説生成は追加していません。
 
-保存は `POST /api/english-stock`（`lectureId`, `text`）、書き出しは `GET /api/english-stock/export?scope=lecture|all&lectureId=...` です。いずれもローカル認証が必要で、古い講義から残った選択は保存時に409で拒否します。書き出しAPIはファイル名とMarkdownをJSONで返し、ブラウザがローカルファイルにします。整形処理は `server/english-stock.mjs` にあります。
+一覧は `GET /api/english-stock?scope=lecture|all&lectureId=...`、個別削除は `DELETE /api/english-stock/:id`（本文に `lectureId`）、保存は `POST /api/english-stock`（`lectureId`, `text`）、書き出しは `GET /api/english-stock/export?scope=lecture|all&lectureId=...` です。いずれもローカル認証が必要で、古い講義から残った選択は保存時に409で拒否します。書き出しAPIはファイル名とMarkdownをJSONで返し、ブラウザがローカルファイルにします。整形処理は `server/english-stock.mjs` にあります。
 
 ショートカットは [MicrosoftのTeams公式一覧](https://support.microsoft.com/en-us/accessibility/teams/keyboard-shortcuts-for-microsoft-teams) と照合しました。Ctrl+Alt+EはTeams Webの検索と重複するため採用せず、字幕選択中のE/SだけをCompanionのwindow内で処理します。拡張機能にはキーボード操作を追加しません。
 

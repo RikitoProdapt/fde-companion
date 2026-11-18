@@ -408,6 +408,19 @@ export async function createApp({
     const result = store.saveEnglishStock(text);
     res.status(result.created ? 201 : 200).json(result);
   });
+  app.get("/api/english-stock", (req, res) => {
+    const scope = req.query.scope || "lecture";
+    if (!["lecture", "all"].includes(scope)) return res.status(400).json({ error: "表示範囲を確認してください。" });
+    const id = scope === "lecture" ? req.query.lectureId || store.id : null;
+    if (id !== null && typeof id !== "string") return res.status(400).json({ error: "講義を確認してください。" });
+    res.json({ items: store.englishStock(id).reverse() });
+  });
+  app.delete("/api/english-stock/:id", (req, res) => {
+    if (typeof req.body.lectureId !== "string") return res.status(400).json({ error: "講義を確認してください。" });
+    const deleted = store.db.prepare("DELETE FROM english_stock WHERE id=? AND session=?").run(req.params.id, req.body.lectureId);
+    if (!deleted.changes) return res.status(404).json({ error: "このストックは既に削除されています。" });
+    res.json({ ok: true });
+  });
   app.get("/api/english-stock/export", (req, res) => {
     const scope = req.query.scope || "lecture";
     if (!["lecture", "all"].includes(scope)) return res.status(400).json({ error: "書き出し範囲を確認してください。" });

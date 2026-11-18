@@ -8,6 +8,7 @@ import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 import { openMicrophone } from "./microphone.ts";
 import { SlideGallery } from "./SlideGallery.tsx";
+import { EnglishStock } from "./EnglishStock.tsx";
 import { readUpdateResume, saveUpdateResume, clearUpdateResume, connectionError } from "./update-session.ts";
 
 const QUICK_QUESTIONS = [
@@ -148,7 +149,7 @@ function App() {
   const [stockSaving, setStockSaving] = useState(false);
   const [savedSelection, setSavedSelection] = useState("");
   const [exportingStock, setExportingStock] = useState(false);
-  const stockMenu = useRef<HTMLDetailsElement>(null);
+  const [stockOpen, setStockOpen] = useState(false);
   const selectionPopup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!selectionAction || !selectionPopup.current) return;
@@ -239,9 +240,9 @@ function App() {
     subtitles: { top: 0, follow: true, anchor: null },
   });
 
-  const api = useCallback(async (path: string, body?: unknown) => {
+  const api = useCallback(async (path: string, body?: unknown, method?: "DELETE") => {
     const res = await fetch("/api/" + path, {
-      method: body === undefined ? "GET" : "POST",
+      method: method || (body === undefined ? "GET" : "POST"),
       headers: {
         "Content-Type": "application/json",
         "X-Local-Token": token.current,
@@ -507,7 +508,6 @@ function App() {
       const link = document.createElement("a");
       link.href = url; link.download = data.filename; document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      if (stockMenu.current) stockMenu.current.open = false;
     } catch (e) { setError((e as Error).message); }
     finally { setExportingStock(false); }
   }
@@ -687,13 +687,7 @@ function App() {
         </details>
         <button className="icon-button" title="AIに渡した画面" aria-label="AIに渡した画面を開く" disabled={!state || !online}
           onClick={() => state && setSlidesLecture({ id: state.sessionId, title: state.lectureTitle })}><Icon name="slides" size={17} /></button>
-        <details className="stock-export" ref={stockMenu}>
-          <summary className="icon-button" title="英語ストックを書き出す" aria-label="英語ストックを書き出す"><Icon name="bookmark" size={17} /></summary>
-          <div>
-            <button disabled={!state || !online || exportingStock} onClick={() => void exportStock("lecture")}>この講義をエクスポート</button>
-            <button disabled={!state || !online || exportingStock} onClick={() => void exportStock("all")}>全講義をエクスポート</button>
-          </div>
-        </details>
+        <button className="icon-button" title="英語ストック" aria-label="英語ストックを開く" disabled={!state || !online} onClick={() => setStockOpen(true)}><Icon name="bookmark" size={17} /></button>
         <nav className="tabs width-presets" aria-label="表示幅のプリセット">
           <button title="質問を広く" aria-label="質問を広く" aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}><Icon name="layout-left" size={18} /></button>
           <button title="左右を半分ずつ" aria-label="左右を半分ずつ" aria-pressed={widthPreset === "balanced"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.5); setWidthPreset("balanced"); }}><Icon name="layout-equal" size={18} /></button>
@@ -809,6 +803,7 @@ function App() {
         </div>
       </header>
       {slidesLecture && <SlideGallery title={slidesLecture.title} loadList={loadSlides} loadImage={loadSlide} onClose={() => setSlidesLecture(null)} />}
+      {stockOpen && state && <EnglishStock key={state.sessionId} lectureId={state.sessionId} lectureTitle={state.lectureTitle} api={api} exporting={exportingStock} onExport={exportStock} onDelete={() => setSavedSelection("")} onClose={() => setStockOpen(false)} />}
       <section className="chat-pane glass">
         <main
           className="conversation pane-scroll"
