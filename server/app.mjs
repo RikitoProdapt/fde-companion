@@ -11,6 +11,7 @@ import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
 import { selectScreens, recordScreens } from "./screen-context.mjs";
+import { exportEnglishStock } from "./english-stock.mjs";
 
 const HELP =
   "Teamsで文字起こしを表示し、上の「開始」を押してください。講義の文脈を自動で整理します。質問は日本語・英語のどちらでもどうぞ。";
@@ -397,6 +398,22 @@ export async function createApp({
     next();
   });
   app.get("/api/lectures", (_req, res) => res.json({ lectures: store.sessions() }));
+  app.post("/api/english-stock", (req, res) => {
+    const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
+    if (!text || text.length > 4000) return res.status(400).json({ error: "保存する文章は1〜4000文字で選択してください。" });
+    if (req.body.lectureId !== store.id) return res.status(409).json({ error: "講義が切り替わりました。文章を選択し直してください。" });
+    const result = store.saveEnglishStock(text);
+    res.status(result.created ? 201 : 200).json(result);
+  });
+  app.get("/api/english-stock/export", (req, res) => {
+    const scope = req.query.scope || "lecture";
+    if (!["lecture", "all"].includes(scope)) return res.status(400).json({ error: "書き出し範囲を確認してください。" });
+    const id = scope === "lecture" ? req.query.lectureId || store.id : null;
+    const lecture = id ? store.db.prepare("SELECT title FROM sessions WHERE id=?").get(typeof id === "string" ? id : "") : null;
+    if (id && !lecture) return res.status(404).json({ error: "講義が見つかりません。" });
+    const name = (lecture?.title || "all").replace(/[\\/:*?"<>|\x00-\x1f]/g, "_");
+    res.json({ filename: `english-stock-${name}.md`, markdown: exportEnglishStock(store.englishStock(id)) });
+  });
   app.get("/api/lectures/:id/slides", (req, res) => {
     const slides = store.db.prepare("SELECT f.id,f.at FROM frames f WHERE f.session=? AND f.image IS NOT NULL AND EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.frame_id=f.id AND d.kind='sent') ORDER BY f.at DESC,f.rowid DESC").all(req.params.id);
     res.json({ slides });

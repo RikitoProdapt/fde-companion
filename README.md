@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.46時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.47時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 ## 動作範囲と厳守事項
 
@@ -23,6 +23,8 @@
 - クイック質問は「セクションを整理」「今の話題」「今何やればいい？」「直前の流れ」「英文を解説」「講義全体」の6個です。入力中の下書きを残して送信します。「講義全体」は流れ・具体例・コード・演習の目的や手順・結果を含めて説明する依頼です。
 - 原文と訳文は広い右ペインでは横並び、480px以下では縦並びです。時刻を残し、発言者名で別の行を取りません。文章を選択して「引用」を押すと質問入力欄へ添えられます。
 - 選択ポップアップの「英語を解説」は、選択文を引用し「この英語の意味を教えて。講義の文脈から補った意味は分けて説明して。」をワンクリックで送ります。語句・文法・自然さを一律に詳説する依頼や、回答の長さの指定は付けません。入力中の下書きや既存の引用は保持します。共通指示では、英文単体の解釈と講義の文脈による補いを区別します。
+- 原文・翻訳を選択中は、単一キーのEで引用付き英語質問、Sで英語ストックへ保存できます。選択ポップアップにも「ストック」を置きます。Companion内の字幕選択中だけ有効で、入力欄・IME変換中・キー長押し・修飾キー付き・画像ダイアログ内では反応しません。Teams側やOSのグローバルショートカットは登録しません。
+- 選択中は字幕の表示内容を保持し、途中修正・訳の到着・表示件数の入れ替えによる選択解除を防ぎます。裏側の取得・保存・翻訳は継続し、選択を解除すると最新の字幕表示に戻ります。
 - 末尾を見ている場合だけ新着へ追従します。過去を読んでいる間は勝手に末尾へスクロールさせません。
 - 回答・要約はMarkdown、表、Mermaid（mermaid/mmd）を表示します。英文引用は最初の1行から開閉できます。返答全体とコードにはコピー操作があります。Mermaidはローカル描画です。
 
@@ -127,6 +129,12 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 主なAPIは、初期状態の `GET /api/bootstrap`、状態・回答のSSE `GET /api/events`、質問の `POST /api/chat`、要約の `POST /api/summary`、講義の `/api/lectures/*`、入力・取得の `/api/input`・`/api/teams`・`/api/capture` です。質問画像は `GET /api/messages/:id/screen`、拡張接続はWebSocket `/extension`。初期状態以外のAPIはローカルトークン認証を要求し、画像URLにはトークンを埋め込みません。詳細な入出力・残存する内部APIは `server/app.mjs` を参照してください。
 
 ## 保存データと計測
+
+英語ストックは選択文・講義・保存日時をローカルSQLiteの `english_stock` に保存します。同じ講義の同じ選択文は重複保存せず、追加のAI処理は行いません。トップバーのブックマークアイコンから「この講義をエクスポート」「全講義をエクスポート」を選ぶと、講義名と時刻で整理したMarkdownファイルをダウンロードできます。単語帳の編集・削除・復習管理・自動解説生成は追加していません。
+
+保存は `POST /api/english-stock`（`lectureId`, `text`）、書き出しは `GET /api/english-stock/export?scope=lecture|all&lectureId=...` です。いずれもローカル認証が必要で、古い講義から残った選択は保存時に409で拒否します。書き出しAPIはファイル名とMarkdownをJSONで返し、ブラウザがローカルファイルにします。整形処理は `server/english-stock.mjs` にあります。
+
+ショートカットは [MicrosoftのTeams公式一覧](https://support.microsoft.com/en-us/accessibility/teams/keyboard-shortcuts-for-microsoft-teams) と照合しました。Ctrl+Alt+EはTeams Webの検索と重複するため採用せず、字幕選択中のE/SだけをCompanionのwindow内で処理します。拡張機能にはキーボード操作を追加しません。
 
 - `data/lecture.sqlite`：講義原文・訳・要約・質問履歴・画像と紐付け、CodexスレッドIDなど。
 - `data/local-token`：ローカルアプリと拡張の認証情報。説明資料に含めないでください。

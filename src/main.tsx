@@ -135,7 +135,18 @@ function App() {
     [error, setError] = useState("");
   const [questionQuote, setQuestionQuote] = useState("");
   const [screenWithQuestion, setScreenWithQuestion] = useState(false);
-  const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number } | null>(null);
+  const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number; lectureId: string } | null>(null);
+  const [frozenCaptions, setFrozenCaptions] = useState<AppState["captions"] | null>(null);
+  const liveCaptions = useRef<AppState["captions"]>([]);
+  liveCaptions.current = state?.captions || [];
+  const lectureId = useRef("");
+  lectureId.current = state?.sessionId || "";
+  const displayedCaptions = frozenCaptions || liveCaptions.current;
+  const selectingText = useRef(false);
+  const [stockSaving, setStockSaving] = useState(false);
+  const [savedSelection, setSavedSelection] = useState("");
+  const [exportingStock, setExportingStock] = useState(false);
+  const stockMenu = useRef<HTMLDetailsElement>(null);
   const selectionPopup = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!selectionAction || !selectionPopup.current) return;
@@ -184,6 +195,7 @@ function App() {
       const selection = window.getSelection();
       const root = subtitleScroll.current;
       if (rightTab !== "subtitles" || !selection || selection.isCollapsed || !root?.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
+        if (!selectingText.current) setFrozenCaptions(null);
         setSelectionAction(null); return;
       }
       const element = (node: Node | null) => node?.nodeType === Node.ELEMENT_NODE ? node as Element : node?.parentElement;
@@ -196,12 +208,16 @@ function App() {
       const lineRects = [...selection.getRangeAt(0).getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
       const rect = [...caret.getClientRects()].find(rect => rect.height > 0) || lineRects.at(-1);
       if (!rect) { setSelectionAction(null); return; }
-      setSelectionAction({ text, x: Math.max(8, Math.min(rect.left, window.innerWidth - 80)), y: Math.max(8, rect.top - 38) });
+      setFrozenCaptions(current => current || liveCaptions.current);
+      setSelectionAction({ text, lectureId: lectureId.current, x: Math.max(8, Math.min(rect.left, window.innerWidth - 80)), y: Math.max(8, rect.top - 38) });
     };
+    const finish = () => { selectingText.current = false; update(); };
     document.addEventListener("selectionchange", update);
+    document.addEventListener("pointerup", finish);
+    document.addEventListener("pointercancel", finish);
     window.addEventListener("resize", update);
     update();
-    return () => { document.removeEventListener("selectionchange", update); window.removeEventListener("resize", update); };
+    return () => { document.removeEventListener("selectionchange", update); document.removeEventListener("pointerup", finish); document.removeEventListener("pointercancel", finish); window.removeEventListener("resize", update); };
   }, [rightTab]);
   const scrollState = useRef<Record<"chat" | "subtitles", ScrollPosition>>({
     chat: { top: 0, follow: true, anchor: null },
@@ -304,7 +320,12 @@ function App() {
     };
   }, [api]);
   const lastMessage = messages.at(-1);
-  const subtitleContent = JSON.stringify(state?.captions.map(caption => [caption.id, caption.text, caption.translation]));
+  const subtitleContent = JSON.stringify(displayedCaptions.map(caption => [caption.id, caption.text, caption.translation]));
+  useEffect(() => {
+    selectingText.current = false;
+    setFrozenCaptions(null); setSelectionAction(null); setSavedSelection("");
+    window.getSelection()?.removeAllRanges();
+  }, [state?.sessionId]);
   useLayoutEffect(() => {
     const el = scrollBox.current;
     if (!el) return;
@@ -421,6 +442,51 @@ function App() {
       setSending(false);
     }
   }
+  function explainSelection() {
+    if (!selectionAction || sending || !online) return;
+    void sendQuestion(EXPLAIN_SELECTED_ENGLISH, false, selectionAction.text);
+    setSelectionAction(null);
+    window.getSelection()?.removeAllRanges();
+  }
+  async function stockSelection() {
+    if (!selectionAction || stockSaving || !online) return;
+    const selected = selectionAction;
+    setStockSaving(true);
+    setError("");
+    try {
+      await api("english-stock", { text: selected.text, lectureId: selected.lectureId });
+      setSavedSelection(selected.lectureId + ":" + selected.text);
+    } catch (e) { setError((e as Error).message); }
+    finally { setStockSaving(false); }
+  }
+  async function exportStock(scope: "lecture" | "all") {
+    if (!state || exportingStock) return;
+    setExportingStock(true);
+    setError("");
+    try {
+      const data = await api(`english-stock/export?scope=${scope}&lectureId=${encodeURIComponent(state.sessionId)}`);
+      const url = URL.createObjectURL(new Blob([data.markdown], { type: "text/markdown;charset=utf-8" }));
+      const link = document.createElement("a");
+      link.href = url; link.download = data.filename; document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (stockMenu.current) stockMenu.current.open = false;
+    } catch (e) { setError((e as Error).message); }
+    finally { setExportingStock(false); }
+  }
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.repeat || event.isComposing || !selectionAction) return;
+      if (document.querySelector("dialog[open]")) return;
+      if ((event.target as Element | null)?.closest?.("input,textarea,select,[contenteditable='true']")) return;
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || !subtitleScroll.current?.contains(selection.anchorNode) || !subtitleScroll.current.contains(selection.focusNode)) return;
+      const key = event.key.toLowerCase();
+      if (key === "e" && !sending && online) { event.preventDefault(); explainSelection(); }
+      if (key === "s" && !stockSaving && online) { event.preventDefault(); void stockSelection(); }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [selectionAction, sending, stockSaving, online]);
   const active = !!state?.capture;
   const stale = !!state?.lastCaptionAt && now - state.lastCaptionAt > 45000;
   const captionStatus = !online
@@ -546,6 +612,13 @@ function App() {
         </details>
         <button className="icon-button" title="AIに渡した画面" aria-label="AIに渡した画面を開く" disabled={!state || !online}
           onClick={() => state && setSlidesLecture({ id: state.sessionId, title: state.lectureTitle })}><Icon name="slides" size={17} /></button>
+        <details className="stock-export" ref={stockMenu}>
+          <summary className="icon-button" title="英語ストックを書き出す" aria-label="英語ストックを書き出す"><Icon name="bookmark" size={17} /></summary>
+          <div>
+            <button disabled={!state || !online || exportingStock} onClick={() => void exportStock("lecture")}>この講義をエクスポート</button>
+            <button disabled={!state || !online || exportingStock} onClick={() => void exportStock("all")}>全講義をエクスポート</button>
+          </div>
+        </details>
         <nav className="tabs width-presets" aria-label="表示幅のプリセット">
           <button title="質問を広く" aria-label="質問を広く" aria-pressed={widthPreset === "questions"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.3); setWidthPreset("questions"); }}><Icon name="layout-left" size={18} /></button>
           <button title="左右を半分ずつ" aria-label="左右を半分ずつ" aria-pressed={widthPreset === "balanced"} onClick={() => { resizeTo((layout.current?.clientWidth || window.innerWidth) * 0.5); setWidthPreset("balanced"); }}><Icon name="layout-equal" size={18} /></button>
@@ -882,13 +955,19 @@ function App() {
         </div>
         </div>
         <div className="translation-view" hidden={rightTab !== "subtitles"}>
-          {!!state?.captions.length && (
+          {!!displayedCaptions.length && (
             <div className="subtitle-labels">
               <span><Icon name="captions" size={14} />原文</span>
               <span><Icon name="translate" size={14} />日本語訳</span>
             </div>
           )}
         <div className="translation-scroll pane-scroll" ref={subtitleScroll}
+          onPointerDown={event => {
+            if (event.button === 0 && (event.target as Element).closest(".subtitle-pair")) {
+              selectingText.current = true;
+              setFrozenCaptions(current => current || liveCaptions.current);
+            }
+          }}
           onScroll={() => {
             const el = subtitleScroll.current!;
             if (el.scrollTop === scrollState.current.subtitles.top) return;
@@ -896,13 +975,13 @@ function App() {
             setSelectionAction(null);
           }}>
             <div className="subtitles">
-              {!state?.captions.length && (
+              {!displayedCaptions.length && (
                 <div className="empty-transcript">
                   <Icon name="captions" size={30} />
                   <p>字幕なし</p>
                 </div>
               )}
-              {state?.captions.map((c) => (
+              {displayedCaptions.map((c) => (
                 <article className="subtitle-pair" key={c.id} data-caption-id={c.id}>
                   <div lang="en">
                     <p>
@@ -935,11 +1014,10 @@ function App() {
           window.getSelection()?.removeAllRanges();
           requestAnimationFrame(() => textarea.current?.focus());
         }}><Icon name="chat" size={14} />引用</button>
-        <button type="button" title="選択した英文を引用して解説を送信" disabled={sending || !state || !online} onClick={() => {
-          void sendQuestion(EXPLAIN_SELECTED_ENGLISH, false, selectionAction.text);
-          setSelectionAction(null);
-          window.getSelection()?.removeAllRanges();
-        }}><Icon name="translate" size={14} />英語を解説</button>
+        <button type="button" title="選択した英文を引用して解説を送信（E）" aria-keyshortcuts="e" disabled={sending || !state || !online} onClick={explainSelection}><Icon name="translate" size={14} />英語を解説</button>
+        <button type="button" title="英語ストックに保存（S）" aria-keyshortcuts="s" disabled={stockSaving || !online} onClick={() => void stockSelection()}>
+          <Icon name={savedSelection === selectionAction.lectureId + ":" + selectionAction.text ? "check" : "bookmark"} size={14} />{savedSelection === selectionAction.lectureId + ":" + selectionAction.text ? "保存済み" : "ストック"}
+        </button>
       </div>}
     </div>
   );
@@ -1148,6 +1226,7 @@ function Icon({ name, size = 18 }: { name: string; size?: number }) {
     plus: "M12 5v14M5 12h14",
     screen: "M3 4h18v13H3zM8 21h8m-4-4v4",
     slides: "M7 3h14v14H7zM3 7v14h14M10 13l3-3 5 5M16 7h1",
+    bookmark: "M6 3h12v18l-6-4-6 4V3Z",
     play: "m9 5 10 7-10 7Z",
     pause: "M9 5v14m6-14v14",
     arrow: "M12 19V5m-6 6 6-6 6 6",

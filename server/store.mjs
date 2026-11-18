@@ -15,6 +15,7 @@ export class Store {
     this.db
       .exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT, created INTEGER, summary TEXT DEFAULT '', summary_cursor INTEGER DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS english_stock(id TEXT PRIMARY KEY,session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,text TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(session,text));
       CREATE TABLE IF NOT EXISTS captions(id INTEGER PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, source_key TEXT, text TEXT, speaker TEXT, at INTEGER, updated INTEGER, UNIQUE(session,source_key));
       CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, role TEXT, text TEXT, at INTEGER, context TEXT);
       CREATE TABLE IF NOT EXISTS frames(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, hash TEXT, image TEXT, ocr TEXT, at INTEGER, updated INTEGER);
@@ -124,6 +125,14 @@ export class Store {
   }
   session() {
     return this.db.prepare("SELECT * FROM sessions WHERE id=?").get(this.id);
+  }
+  saveEnglishStock(text) {
+    const saved = this.db.prepare("INSERT OR IGNORE INTO english_stock VALUES(?,?,?,?)").run(randomUUID(), this.id, text, Date.now());
+    const item = this.db.prepare("SELECT id,text,created FROM english_stock WHERE session=? AND text=?").get(this.id, text);
+    return { item, created: !!saved.changes };
+  }
+  englishStock(session = null) {
+    return this.db.prepare("SELECT e.*,s.title AS lectureTitle FROM english_stock e JOIN sessions s ON s.id=e.session WHERE (? IS NULL OR e.session=?) ORDER BY s.created,s.rowid,e.created,e.rowid").all(session, session);
   }
   sessions() {
     return this.db

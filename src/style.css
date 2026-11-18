@@ -408,6 +408,35 @@ summary {
   user-select: all;
 }
 /* Lecture menu */
+.stock-export {
+  position: relative;
+  flex-shrink: 0;
+}
+.stock-export > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.stock-export > summary::-webkit-details-marker {
+  display: none;
+}
+.stock-export > div {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 50;
+  width: 220px;
+  padding: 5px;
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  background: var(--menu-surface);
+}
+.stock-export button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 9px;
+  border-radius: 6px;
+  font-size: 12px;
+}
 .lecture-menu {
   flex: 0 1 clamp(130px, 18vw, 220px);
   min-width: 110px;
