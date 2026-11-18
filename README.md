@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.47時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.48時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 ## 動作範囲と厳守事項
 
@@ -102,6 +102,10 @@ npm.cmd run setup:speech
 
 通常は環境変数の指定は不要です。`CODEX_BIN` でCodex実行ファイルを指定できます。`FDE_RESUME_STATE` はサーバー再起動時の取得状態・入力元・選択タブを引き継ぐ内部用JSONです。モデルとeffortの既定値は `server/codex.mjs` と `server/app.mjs` にあります。APIキーを設定する構成ではありません。
 
+更新時は利用者に停止・再読み込みを求めません。UI変更をビルドしてから `npm.cmd run restart`（Windows）を実行すると、稼働アプリと待受プロセスを検証し、入力元・選択Teamsタブ・取得状態を保持して再起動します。講義とAIスレッドはSQLiteの選択を維持します。ビルドは稼働中に済ませ、切断はプロセスの切り替え時だけにします。起動ログは `.cache/server.log` です。
+
+ブラウザはSSEの再接続時にサーバー識別子を確認し、マイクの旧セッションを破棄して自動で作り直します。UIビルドが変わった場合は、入力中の下書き・引用・取得希望状態をsessionStorageへ一時保存して自動再読み込みします。この更新では当日講義の選び直しを行わず、手動停止は維持します。一時的な接続・起動失敗は3秒後に再試行し、手動停止・ページ終了で復旧を止めます。更新中の音声チャンク・生成処理は途切れる場合があります。初回のマイク利用許可はブラウザの許可が必要です。
+
 ## 実装の構成
 
 React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSocket、Codex CLI app-serverを使います。サーバーは `127.0.0.1:4318` で待ち受けます。
@@ -152,6 +156,7 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 npm.cmd test         # 外部AIをモックした基本・回帰テスト
 npm.cmd run build    # TypeScript型検査と本番ビルド
 npm.cmd run dev      # 開発起動
+npm.cmd run restart  # ビルド済みの更新を取得状態を引き継いで反映（Windows）
 ```
 
 変更箇所に対応する短いテストを優先します。ブラウザ全体・全画面サイズ・実AIの繰り返し呼び出しは標準手順にしません。ドキュメントだけの変更ではリンクと実装の整合を確認します。

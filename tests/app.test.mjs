@@ -296,8 +296,14 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal("recentCaptions" in manualPayload.request, false);
   await post("input", { source: "microphone" });
   assert.equal(app.store.nativeThread(), previousThread);
-  const { session } = await (await post("microphone/start", {})).json();
+  let { session } = await (await post("microphone/start", {})).json();
   await post("capture", { enabled: true });
+  assert.equal((await post("microphone/start", {})).status, 409, "別クライアントは使用中のマイクを奪わない");
+  const previousMicrophoneSession = session;
+  const renewed = await post("microphone/start", { previousSession: session });
+  assert.equal(renewed.status, 200, "再接続した同じクライアントは停止せずセッションを更新できる");
+  session = (await renewed.json()).session;
+  assert.notEqual(session, previousMicrophoneSession);
   await wait(() => configs.at(-1)?.screenEnabled === true && configs.at(-1)?.enabled === false);
   let finishSummary;
   const originalCaption = app.store.captions()[0];

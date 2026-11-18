@@ -8,6 +8,7 @@ import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 import { openMicrophone } from "./microphone.ts";
 import { SlideGallery } from "./SlideGallery.tsx";
+import { readUpdateResume, saveUpdateResume, clearUpdateResume, connectionError } from "./update-session.ts";
 
 const QUICK_QUESTIONS = [
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
@@ -84,6 +85,7 @@ type AppState = {
   frame: { id: string; at: number } | null;
 };
 function App() {
+  const updateResume = useRef(readUpdateResume());
   const [slidesLecture, setSlidesLecture] = useState<{ id: string; title: string } | null>(null);
   const [lectures, setLectures] = useState<{ id: string; title: string; created: number }[]>([]);
   const [changingLecture, setChangingLecture] = useState(false);
@@ -131,9 +133,9 @@ function App() {
   }, [sidebarWidth]);
   const [state, setState] = useState<AppState | null>(null),
     [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState(""),
+  const [input, setInput] = useState(updateResume.current?.input || ""),
     [error, setError] = useState("");
-  const [questionQuote, setQuestionQuote] = useState("");
+  const [questionQuote, setQuestionQuote] = useState(updateResume.current?.quote || "");
   const [screenWithQuestion, setScreenWithQuestion] = useState(false);
   const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number; lectureId: string } | null>(null);
   const [frozenCaptions, setFrozenCaptions] = useState<AppState["captions"] | null>(null);
@@ -162,14 +164,27 @@ function App() {
     [now, setNow] = useState(Date.now());
   const token = useRef("");
   const microphone = useRef<Awaited<ReturnType<typeof openMicrophone>> | null>(null);
+  const microphoneSession = useRef<string | undefined>(undefined);
+  const wantsCapture = useRef(false);
+  const captureGeneration = useRef(0);
+  const captureContext = useRef<{ lecture: string; source: string } | null>(null);
+  const serverInstance = useRef<string | undefined>(undefined);
+  const serverBuild = useRef<string | undefined>(undefined);
+  const reconnecting = useRef(false);
+  const reconnectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const reconnect = useRef<() => Promise<void>>(async () => {});
+  const updateReloading = useRef(false);
   const autoStartAttempted = useRef(false);
   const pageActive = useRef(true);
-  useEffect(() => () => { void microphone.current?.cancel(); }, []);
+  useEffect(() => () => { clearTimeout(reconnectTimer.current); void microphone.current?.cancel(); }, []);
   useEffect(() => {
     const release = () => {
       pageActive.current = false;
-      if (!microphone.current) return;
-      void microphone.current.cancel();
+      if (updateReloading.current) return;
+      if (!microphone.current && !(wantsCapture.current && captureContext.current?.source === "microphone")) return;
+      wantsCapture.current = false;
+      captureGeneration.current++;
+      void microphone.current?.cancel();
       void fetch("/api/capture", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", "X-Local-Token": token.current }, body: JSON.stringify({ enabled: false }) });
       microphone.current = null;
     };
@@ -238,7 +253,7 @@ function App() {
         "APIの更新が反映されていません。アプリを再読み込みしてください。",
       );
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "接続に失敗しました。");
+    if (!res.ok) throw Object.assign(new Error(data.error || "接続に失敗しました。"), { status: res.status });
     return data;
   }, []);
   const loadMessageScreen = useCallback((id: string) => api(`messages/${encodeURIComponent(id)}/screen`), [api]);
@@ -253,10 +268,15 @@ function App() {
         const data = await api("bootstrap");
         if (disposed) return;
         token.current = data.token;
-        const today = await api("lectures/today", {});
+        const today = updateResume.current?.lectureId === data.state.sessionId ? data : await api("lectures/today", {});
         if (disposed) return;
         setState(today.state);
         setMessages(today.messages);
+        serverInstance.current = data.instanceId;
+        serverBuild.current = data.buildId;
+        wantsCapture.current = updateResume.current?.capture ?? today.state.capture;
+        captureContext.current = { lecture: today.state.sessionId, source: today.state.inputSource };
+        clearUpdateResume();
         setExtensionPath(data.extensionPath);
         const handshake = () =>
           window.postMessage(
@@ -270,15 +290,15 @@ function App() {
         source.onopen = () => {
           setOnline(true);
           if (opened)
-            api("bootstrap")
-              .then((d) => {
-                setMessages(d.messages);
-                setState(d.state);
-              })
-              .catch((e) => setError(e.message));
+            void reconnect.current();
           opened = true;
         };
-        source.onerror = () => setOnline(false);
+        source.onerror = () => {
+          setOnline(false);
+          captureGeneration.current++;
+          void microphone.current?.cancel();
+          microphone.current = null;
+        };
         source.onmessage = (event) => {
           const item = JSON.parse(event.data);
           if (item.type === "state") setState(item.state);
@@ -359,26 +379,44 @@ function App() {
   useEffect(() => {
     if (!state || autoStartAttempted.current) return;
     autoStartAttempted.current = true;
-    if (!state.capture) void start();
+    if (updateResume.current?.capture === false) return;
+    if (!state.capture || (state.inputSource === "microphone" && !microphone.current)) void start();
   }, [state?.capture, state?.inputSource]);
 
   async function beginCapture(source: AppState["inputSource"]) {
+    wantsCapture.current = true;
+    const generation = ++captureGeneration.current;
+    captureContext.current = { lecture: lectureId.current, source };
     try {
       if (source === "microphone") {
-        const { session } = await api("microphone/start", {});
-        if (!pageActive.current) return;
+        const { session } = await api("microphone/start", { previousSession: microphoneSession.current });
+        if (!pageActive.current || !wantsCapture.current || generation !== captureGeneration.current) return;
+        microphoneSession.current = session;
         const recording = await openMicrophone(
           chunk => api("microphone/chunk", { ...chunk, session }),
-          error => { setError(error.message); microphone.current = null; void api("capture", { enabled: false }).catch(() => {}); },
+          error => {
+            if (generation !== captureGeneration.current || !wantsCapture.current) return;
+            microphone.current = null;
+            if (connectionError(error)) { void reconnect.current(); return; }
+            wantsCapture.current = false;
+            setError(error.message);
+            void api("capture", { enabled: false }).catch(() => {});
+          },
         );
-        if (!pageActive.current) { await recording.cancel(); return; }
+        if (!pageActive.current || !wantsCapture.current || generation !== captureGeneration.current) { await recording.cancel(); return; }
         microphone.current = recording;
       }
       const result = await api("capture", { enabled: true });
-      setState(result.state);
-    } catch (e) { await microphone.current?.cancel(); microphone.current = null; throw e; }
+      if (generation === captureGeneration.current) setState(result.state);
+    } catch (e) {
+      if (generation === captureGeneration.current) { await microphone.current?.cancel(); microphone.current = null; }
+      throw e;
+    }
   }
   async function endCapture() {
+    wantsCapture.current = false;
+    captureGeneration.current++;
+    clearTimeout(reconnectTimer.current);
     await microphone.current?.stop();
     microphone.current = null;
     const result = await api("capture", { enabled: false });
@@ -388,7 +426,7 @@ function App() {
     setError("");
     setStarting(true);
     try { await beginCapture(state?.inputSource || "teams"); }
-    catch (e) { setError((e as Error).message); }
+    catch (e) { wantsCapture.current = false; setError((e as Error).message); }
     finally { setStarting(false); }
   }
   async function stop() {
@@ -559,6 +597,9 @@ function App() {
     finally { setRenamingLecture(false); }
   }
   async function changeLecture(id?: string) {
+    wantsCapture.current = false;
+    captureGeneration.current++;
+    clearTimeout(reconnectTimer.current);
     setChangingLecture(true);
     setError("");
     try {
@@ -575,6 +616,40 @@ function App() {
     finally { setChangingLecture(false); }
   }
   const screenError = active && ["unreadable", "ambiguous"].includes(state?.screenHealth?.status || "") ? state?.screenHealth?.message : null;
+  reconnect.current = async () => {
+    if (reconnecting.current || !pageActive.current) return;
+    reconnecting.current = true;
+    clearTimeout(reconnectTimer.current);
+    try {
+      const data = await api("bootstrap");
+      if (!pageActive.current) return;
+      if (serverBuild.current && data.buildId && serverBuild.current !== data.buildId) {
+        saveUpdateResume({ input, quote: questionQuote, lectureId: data.state.sessionId, capture: wantsCapture.current });
+        captureGeneration.current++;
+        await microphone.current?.cancel(); microphone.current = null;
+        await api("capture", { enabled: false }).catch(() => {});
+        updateReloading.current = true;
+        location.reload();
+        return;
+      }
+      const restarted = serverInstance.current !== data.instanceId;
+      serverInstance.current = data.instanceId;
+      serverBuild.current = data.buildId;
+      setMessages(data.messages); setState(data.state); setOnline(true);
+      if (captureContext.current && (captureContext.current.lecture !== data.state.sessionId || captureContext.current.source !== data.state.inputSource)) wantsCapture.current = false;
+      if (!wantsCapture.current) return;
+      if (data.state.inputSource === "microphone" && (restarted || !microphone.current)) {
+        await microphone.current?.cancel(); microphone.current = null;
+        await beginCapture("microphone");
+      } else if (!data.state.capture) await beginCapture(data.state.inputSource);
+      setError("");
+    } catch (e) {
+      if (wantsCapture.current && pageActive.current && connectionError(e)) {
+        setOnline(false);
+        reconnectTimer.current = setTimeout(() => { void reconnect.current(); }, 3000);
+      } else { wantsCapture.current = false; setError((e as Error).message); }
+    } finally { reconnecting.current = false; }
+  };
   const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   return (
     <div

@@ -59,6 +59,9 @@ export async function createApp({
     : randomBytes(32).toString("hex");
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, token, { mode: 0o600 });
   const store = new Store(join(dataDir, "lecture.sqlite"));
+  const instanceId = randomUUID();
+  const indexPath = join(root, "dist/index.html");
+  const buildId = existsSync(indexPath) ? readFileSync(indexPath, "utf8").match(/<script[^>]+src="([^"]+)"/)?.[1] || "development" : "development";
   speech ??= new Speech(root);
   let inputSource = resume.inputSource === "microphone" ? "microphone" : "teams", microphoneSession = null;
   let switchingLecture = false;
@@ -485,6 +488,8 @@ export async function createApp({
   app.get("/api/bootstrap", (_req, res) =>
     res.json({
       token,
+      instanceId,
+      buildId,
       state: state(),
       messages: store.messages(),
       help: HELP,
@@ -520,12 +525,13 @@ export async function createApp({
     update();
     res.json({ state: state() });
   });
-  app.post("/api/microphone/start", async (_req, res) => {
-    if (inputSource !== "microphone" || capture) return res.status(409).json({ error: "PCマイクを選択し、停止状態から開始してください。" });
+  app.post("/api/microphone/start", async (req, res) => {
+    const previous = microphoneSession;
+    if (inputSource !== "microphone" || (capture && previous && req.body.previousSession !== previous)) return res.status(409).json({ error: "PCマイクは別のセッションで使用中です。" });
     const lectureId = store.id;
     try {
       await speech.start();
-      if (inputSource !== "microphone" || capture || store.id !== lectureId || switchingLecture) return res.status(409).json({ error: "入力元または講義が変更されました。" });
+      if (inputSource !== "microphone" || microphoneSession !== previous || store.id !== lectureId || switchingLecture) return res.status(409).json({ error: "入力元または講義が変更されました。" });
       microphoneSession = randomBytes(16).toString("hex");
       res.json({ session: microphoneSession });
     } catch (error) { res.status(503).json({ error: error.message }); }

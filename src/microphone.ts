@@ -26,7 +26,7 @@ export async function openMicrophone(send: (chunk: { pcm: string; overlap: numbe
       let binary = "";
       for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
       const chunk = { pcm: btoa(binary), overlap, at: startedAt + at * 1000, sequence: sequence++ };
-      queue = queue.then(async () => { if (!stopped) await send(chunk); }).catch(error => { void stop(); onError(error); }).finally(() => { queued--; });
+      queue = queue.then(async () => { if (!stopped) await send(chunk); }).catch(error => { if (!stopped) { void stop(); onError(error); } }).finally(() => { queued--; });
     };
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
     try {
