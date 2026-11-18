@@ -484,12 +484,12 @@ function App() {
   function explainSelection() {
     if (!selectionAction || sending || !online) return;
     void sendQuestion(EXPLAIN_SELECTED_ENGLISH, false, selectionAction.text);
+    void stockSelection(selectionAction);
     setSelectionAction(null);
     window.getSelection()?.removeAllRanges();
   }
-  async function stockSelection() {
-    if (!selectionAction || stockSaving || !online) return;
-    const selected = selectionAction;
+  async function stockSelection(selected = selectionAction) {
+    if (!selected || !online) return;
     setStockSaving(true);
     setError("");
     try {

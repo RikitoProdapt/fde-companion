@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.50時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.51時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 ## 動作範囲と厳守事項
 
@@ -133,6 +133,8 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 主なAPIは、初期状態の `GET /api/bootstrap`、状態・回答のSSE `GET /api/events`、質問の `POST /api/chat`、要約の `POST /api/summary`、講義の `/api/lectures/*`、入力・取得の `/api/input`・`/api/teams`・`/api/capture` です。質問画像は `GET /api/messages/:id/screen`、拡張接続はWebSocket `/extension`。初期状態以外のAPIはローカルトークン認証を要求し、画像URLにはトークンを埋め込みません。詳細な入出力・残存する内部APIは `server/app.mjs` を参照してください。
 
 ## 保存データと計測
+
+「英語を解説」または選択中のEキーで質問した英文は、質問と並行して同じ講義の英語ストックにも保存します。既に保存済みなら重複しません。保存失敗は表示し、質問の送信は妨げません。
 
 英語ストックは選択文・講義・保存日時をローカルSQLiteの `english_stock` に保存します。同じ講義の同じ選択文は重複保存せず、追加のAI処理は行いません。トップバーのブックマークアイコンから一覧を開き、「この講義」「全講義」で表示を切り替えられます。各行のゴミ箱で個別に削除でき、表示範囲をMarkdownへエクスポートできます。削除失敗時は項目を残してエラーを表示します。編集・復習管理・自動解説生成は追加していません。
 
