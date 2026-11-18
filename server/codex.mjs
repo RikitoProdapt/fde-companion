@@ -9,7 +9,7 @@ import { LECTURE_INSTRUCTIONS as INSTRUCTIONS } from "./prompts.mjs";
 export { INSTRUCTIONS };
 
 export class Codex extends EventEmitter {
-  constructor({ cwd, binary = process.env.CODEX_BIN || "codex", model = "gpt-6.1-sol", effort = "medium", instructions = INSTRUCTIONS, reuseThread = false } = {}) {
+  constructor({ cwd, binary = process.env.CODEX_BIN || "codex", model = "gpt-6.1-sol", effort = "medium", instructions = INSTRUCTIONS, reuseThread = false, autoCompactTokenLimit } = {}) {
     super();
     this.cwd = cwd;
     this.binary = binary;
@@ -17,6 +17,7 @@ export class Codex extends EventEmitter {
     this.effort = effort;
     this.instructions = instructions;
     this.reuseThread = reuseThread;
+    this.threadConfig = autoCompactTokenLimit === undefined ? {} : { model_auto_compact_token_limit: autoCompactTokenLimit };
     this.loadedThreadId = null;
     this.nextId = 1;
     this.pending = new Map();
@@ -231,7 +232,7 @@ export class Codex extends EventEmitter {
     const { thread } = this.reuseThread && threadId && this.loadedThreadId === threadId
       ? { thread: { id: threadId } }
       : threadId
-      ? await this.rpc("thread/resume", { threadId, excludeTurns: true, baseInstructions: this.instructions })
+      ? await this.rpc("thread/resume", { threadId, excludeTurns: true, baseInstructions: this.instructions, config: this.threadConfig })
       : await this.rpc("thread/start", {
           cwd: this.cwd,
           ephemeral: !onThread,
@@ -241,6 +242,7 @@ export class Codex extends EventEmitter {
           modelProvider: "openai",
           baseInstructions: this.instructions,
           config: {
+            ...this.threadConfig,
             web_search: "disabled",
             "features.shell_tool": false,
             "features.apps": false,

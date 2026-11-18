@@ -11,6 +11,11 @@ export class TurnTiming {
   elapsed() { return Math.round((this.clock() - this.started) * 10) / 10; }
   mark(name) { this.record.marks[name] = this.elapsed(); }
   notification(method, params) {
+    if (params.item?.type === "contextCompaction") {
+      if (method === "item/started") this.mark("compactionStarted");
+      if (method === "item/completed") this.mark("compactionComplete");
+    }
+    if (method === "thread/compacted") this.mark("compactionComplete");
     if (method === "item/agentMessage/delta") {
       const at = this.elapsed();
       if (this.lastDelta !== null) {

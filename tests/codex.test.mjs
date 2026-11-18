@@ -10,10 +10,12 @@ class FakeTransport extends Codex {
   notifications = [];
   inputs = [];
   threadInstructions = [];
+  threadConfigs = [];
   async start() { this.status.ready = true; this.status.model = this.model; }
   async rpc(method, params, _timeoutMs, onWritten) {
     this.calls.push([method, params.threadId]);
     if (method === "thread/start" || method === "thread/resume") this.threadInstructions.push(params.baseInstructions);
+    if (method === "thread/start" || method === "thread/resume") this.threadConfigs.push(params.config);
     if (method === "thread/start") return { thread: { id: "lecture-a" } };
     if (method === "thread/resume") return { thread: { id: params.threadId } };
     if (method === "turn/start") {
@@ -43,10 +45,27 @@ test("翻訳接続を継続し、講義切替と接続断では読み込み状�
   assert.deepEqual(client.calls.slice(-2), [["thread/resume", "lecture-b"], ["turn/start", "lecture-b"]]);
 });
 
+test("翻訳の自動コンパクションを既存・新規スレッドに適用し、同じスレッドを維持する", async () => {
+  const client = new FakeTransport({ reuseThread: true, autoCompactTokenLimit: 96000 });
+  await client.ask("new", { onThread() {} });
+  await client.ask("continued", { threadId: "lecture-a" });
+  client.fail(new Error("reconnect"));
+  await client.ask("resumed", { threadId: "lecture-a" });
+  assert.deepEqual(client.threadConfigs.map(config => config.model_auto_compact_token_limit), [96000, 96000]);
+  assert.equal(client.calls.filter(([method]) => method === "thread/start").length, 1);
+  assert.ok(client.calls.filter(([method]) => method === "turn/start").every(([, id]) => id === "lecture-a"));
+  const timing = new TurnTiming("gpt-6-luna", "low");
+  timing.notification("item/started", { item: { type: "contextCompaction" } });
+  timing.notification("item/completed", { item: { type: "contextCompaction" } });
+  const record = timing.finish("completed");
+  assert.ok(record.marks.compactionComplete >= record.marks.compactionStarted);
+});
+
 test("通常の質問用接続の動作は維持する", async () => {
   const client = new FakeTransport();
   await client.ask("question", { threadId: "question-thread" });
   assert.deepEqual(client.calls.map(([method]) => method), ["thread/resume", "turn/start", "thread/unsubscribe"]);
+  assert.deepEqual(client.threadConfigs, [{}]);
 });
 
 test("コンパニオンの指示は新規・既存スレッドへ適用し、翻訳の指示と分離する", async () => {
