@@ -79,7 +79,7 @@
     scan(true);
   }
   const onMessage = (message, _sender, respond) => {
-    if (message.type === "reader-version-v2") respond("1.4.0");
+    if (message.type === "reader-version-v2") respond("1.5.0");
     if (message.type === "config") configure(!!message.enabled);
   };
   chrome.runtime.onMessage.addListener(onMessage);

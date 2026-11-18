@@ -41,13 +41,13 @@ async function captureSharedScreen(force = false, requestId = null) {
     const result = ready.length === 1 ? ready[0] : ready.length > 1
       ? { status: "ambiguous", message: "複数の共有映像が検出されました。" }
       : results.find((result) => result.status === "unreadable" || result.status === "ambiguous") || { status: "not-found", message: "共有画面待ち" };
-    const { image, elapsedMs, change, scene, completedScene, ...health } = result;
+    const { image, elapsedMs, change, scene, completedScene, keyframe, ...health } = result;
     const signature = JSON.stringify(health);
     if (signature !== screenStatus || force || completedScene) {
       transport.send(JSON.stringify({ type: "screen-status", tabId, ...health, elapsedMs, completedScene, requestId }));
       screenStatus = signature;
     }
-    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image, change, elapsedMs, scene, completedScene, requestId }));
+    if (image) transport.send(JSON.stringify({ type: "shared-frame", tabId, image, change, elapsedMs, scene, completedScene, keyframe, requestId }));
   } catch {
     if (requestId && transport?.readyState === WebSocket.OPEN) transport.send(JSON.stringify({ type: "screen-status", tabId, status: "unreadable", requestId }));
   } finally {

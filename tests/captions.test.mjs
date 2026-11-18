@@ -54,7 +54,7 @@ test('マイク入力中も共有画面を読み取り、Teams字幕は無効の
   const scripts = [], messages = [], listener = { addListener() {} };
   const context = createContext({
     chrome: {
-      runtime: { onMessage: listener, getManifest: () => ({ version: '1.4.0' }) },
+      runtime: { onMessage: listener, getManifest: () => ({ version: '1.5.0' }) },
       tabs: { query: async () => [{ id: 12 }], sendMessage: async (_tab, message) => { if (message.type === 'reader-version-v2') return '1.3.2'; messages.push(message); }, onUpdated: listener, onRemoved: listener },
       scripting: { executeScript: async options => { scripts.push(options); return [{ result: [] }]; } },
       storage: { local: { get: async () => ({}) } },

@@ -84,6 +84,8 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
     summaryText = '### 冪等な更新\n- 同じ操作を繰り返しても結果が変わらない。\n- 名前をAliceに更新する操作が例。';
     summaryGate = null;
     summaryAborts = 0;
+    screenGate = null;
+    screenAborts = 0;
     async start() {}
     async ask(prompt, options = {}) {
       this.prompts.push(prompt);
@@ -92,6 +94,15 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
       this.threads.push(thread);
       options.onThread?.(thread);
       const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+      if (payload.request?.type === "screen-update") {
+        if (this.screenGate) await new Promise((resolve, reject) => {
+          const abort = () => { this.screenAborts++; reject(new Error("interrupted")); };
+          options.signal?.addEventListener("abort", abort, { once: true });
+          this.screenGate.then(() => { options.signal?.removeEventListener("abort", abort); resolve(); });
+          if (options.signal?.aborted) abort();
+        });
+        return "OK";
+      }
       if (payload.captions)
         return JSON.stringify({ translations: payload.captions.map((c) => ({ id: c.id, translation: "日本語訳です。" })) });
       if (payload.request.type === "summary") {
@@ -185,6 +196,13 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   ws.on("message", (raw) => { if (JSON.parse(raw.toString()).type === "capture-frame") screenRequests++; });
   assert.equal((await post("frame/capture", {})).status, 202);
   await wait(() => screenRequests === 1);
+  const beforeScreenIntake = app.state().summary;
+  ws.send(JSON.stringify({ type: "shared-frame", tabId: 12, image, scene: "stable-table", keyframe: { reason: "stable-content", stableMs: 5000 } }));
+  await wait(() => ai.prompts.some(prompt => prompt.includes('"type":"screen-update"')) && !app.state().busy);
+  assert.equal(app.state().pendingWords, 0);
+  assert.equal(app.state().summary, beforeScreenIntake, "画像の受領だけでは要約を書き換えない");
+  assert.equal(app.store.db.prepare("SELECT kind FROM frame_deliveries WHERE frame_id=?").get(app.state().frame.id).kind, "sent");
+  ai.prompts.length = 0; ai.images.length = 0; ai.threads.length = 0;
   caption();
   await wait(() => app.state().captionCount === 1);
   assert.equal(translator.prompts.length, 0);
@@ -209,7 +227,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   await wait(() => ai.prompts.length === 1);
   await app.understand();
   assert.equal(ai.prompts.length, 1);
-  assert.equal(ai.images[0], image);
+  assert.equal(ai.images[0], undefined, "先に文脈へ取り込んだ同じ画像は要約へ再送しない");
   assert.equal(app.state().pendingWords, 0);
   await wait(() => app.state().captions[0].translation != null);
   assert.equal(app.state().captions[0].translation, "日本語訳です。");
@@ -301,6 +319,14 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   await app.understand();
   assert.equal(app.state().pendingWords, 0, "質問の後で自動要約を再実行できる");
   app.store.caption({ key: originalCaption.source_key, text: originalCaption.text });
+  let finishScreen;
+  ai.screenGate = new Promise(resolve => { finishScreen = resolve; });
+  ws.send(JSON.stringify({ type: "shared-frame", tabId: 12, image: "data:image/jpeg;base64,a2V5ZnJhbWU=", scene: "second-table", keyframe: { reason: "stable-content", stableMs: 5000 } }));
+  await wait(() => app.state().busy === "screen");
+  await post("chat", { text: "画面受領より質問を優先して" });
+  await wait(() => !app.state().busy && app.store.messages().at(-1)?.text === "冪等性の説明です。");
+  assert.equal(ai.screenAborts, 1);
+  finishScreen(); ai.screenGate = null;
   ai.summaryGate = new Promise(resolve => { finishSummary = resolve; });
   assert.equal((await post("summary", {})).status, 202);
   await wait(() => app.state().busy === "summary");

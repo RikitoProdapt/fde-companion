@@ -57,3 +57,21 @@ test("長時間表示の切り替え前を候補化し、一瞬の画面は候�
   now = 43000; pixels = new Uint8ClampedArray(pixels.length); capture();
   now = 45000; assert.equal(capture().completedScene, null);
 });
+
+test("同じ背景の表を表示中に安定フレーム化し、短い切替とカーソルでは再送候補を増やさない", () => {
+  let now = 0, pixels = new Uint8ClampedArray(320 * 180 * 4).fill(30);
+  const video = { readyState: 2, videoWidth: 320, videoHeight: 180, getBoundingClientRect: () => ({ width: 320, height: 180 }), getAttribute: key => key === "data-stream-type" ? "ScreenSharing" : null, play() { throw Error("Never operate Teams"); } };
+  const ctx = createContext({ performance: { now: () => now }, crypto: { randomUUID: () => "scene" }, document: { body: {}, querySelectorAll: () => [video], createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: pixels }) }), toDataURL: () => "captured" }) } });
+  runInContext(readFileSync(new URL("../extension/screen.js", import.meta.url), "utf8"), ctx);
+  const capture = () => ctx.__fdeSharedScreen.capture();
+  capture(); now = 2000; capture(); now = 7000;
+  assert.equal(capture().keyframe.reason, "stable-content");
+  for (let y = 50; y < 100; y++) for (let x = 100; x < 160; x++) for (let c = 0; c < 3; c++) pixels[(y * 320 + x) * 4 + c] = 240;
+  now = 8000; assert.equal(capture().keyframe, undefined);
+  now = 10000; assert.equal(capture().keyframe, undefined);
+  now = 13000; const table = capture();
+  assert.equal(table.keyframe.reason, "stable-content");
+  assert.equal(table.completedScene, undefined, "20%未満の表追加でも場面切替を待たない");
+  now = 14000; pixels[(120 * 320 + 190) * 4] = 240; capture();
+  now = 20000; assert.equal(capture().keyframe, undefined, "小さいカーソル差では再送しない");
+});
