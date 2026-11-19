@@ -126,6 +126,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
     root: fileURLToPath(new URL("../", import.meta.url)),
     dataDir: dir,
     port: 44318,
+    summaryEnabled: true,
     ai,
     translator,
     speech: { start: async () => {}, transcribe: async () => "Validation checks the data before saving.", close() {} },
@@ -512,4 +513,29 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   const afterDelete = await (await fetch(stockUrl + '/export?scope=all', { headers: localHeaders })).json();
   assert.doesNotMatch(afterDelete.markdown, /> explicit/);
   ws.close();
+});
+
+
+test("要約生成は既定で停止し、300語超過・手動更新でもAIを呼ばない", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "fde-summary-off-"));
+  class Ai extends EventEmitter {
+    status = { ready: true };
+    calls = 0;
+    async ask() { this.calls++; throw new Error("Unexpected AI call"); }
+    close() {}
+  }
+  const ai = new Ai(), translator = new Ai();
+  const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44319, ai, translator, resume: { capture: true }, speech: { close() {} } });
+  app.http.listen(44319, "127.0.0.1");
+  await once(app.http, "listening");
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  app.store.caption({ key: "finished", text: Array(350).fill("word").join(" ") });
+  assert.equal(app.state().pendingWords, 350);
+  await app.understand();
+  const response = await fetch("http://127.0.0.1:" + app.http.address().port + "/api/summary", { method: "POST", headers: { "Content-Type": "application/json", "X-Local-Token": app.token }, body: "{}" });
+  assert.equal(response.status, 409);
+  assert.match((await response.json()).error, /停止中/);
+  assert.equal(ai.calls, 0);
+  assert.equal(app.state().busy, null);
+  assert.equal(app.store.captions().length, 1);
 });

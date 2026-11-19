@@ -51,6 +51,7 @@ export async function createApp({
   port = 4318,
   dev = false,
   resume = {},
+  summaryEnabled = false,
 } = {}) {
   mkdirSync(dataDir, { recursive: true });
   const tokenFile = join(dataDir, "local-token");
@@ -311,6 +312,7 @@ export async function createApp({
     }
   }
   async function understand({ force = false } = {}) {
+    if (!summaryEnabled) return;
     if (
       (!capture && !force) ||
       busy ||
@@ -607,6 +609,7 @@ export async function createApp({
     }
   });
   app.post("/api/summary", (_req, res) => {
+    if (!summaryEnabled) return res.status(409).json({ error: "要約のAI生成は停止中です。" });
     if (busy || pendingQuestions)
       return res
         .status(409)
