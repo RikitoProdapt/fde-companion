@@ -250,14 +250,13 @@ export class Codex extends EventEmitter {
         });
     if (this.reuseThread) this.loadedThreadId = thread.id;
     if (timing) { timing.record.threadId = thread.id; timing.mark("threadReady"); }
-    onThread?.(thread.id);
     if (signal?.aborted) throw new Error("回答を停止しました。");
     const input = [{ type: "text", text: prompt, text_elements: [] }];
     if (image) input.push({ type: "image", url: image });
     for (const url of images) input.push({ type: "image", url });
     let abort;
     try {
-      return await new Promise((resolve, reject) => {
+      const result = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
           this.cancel();
         }, 180000);
@@ -299,6 +298,9 @@ export class Codex extends EventEmitter {
             }
           });
       });
+      if (signal?.aborted) throw new Error("回答を停止しました。");
+      onThread?.(thread.id);
+      return result;
     } finally {
       signal?.removeEventListener("abort", abort);
       if (!this.reuseThread)

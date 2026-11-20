@@ -2,7 +2,9 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.59時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.60時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+
+CodexのスレッドIDはターンの正常完了後に保存します。講義切替・停止・初回処理失敗で未完成のIDを再開先に残しません。
 
 Codexの質問スレッドが空のrolloutファイルで再開できない場合に限り、同じ講義・チャットの保存済み原文と会話を渡して新しい内部スレッドで1回だけ再試行します。通常のエラー・停止要求は再試行せず、履歴や空ファイルは削除しません。
 

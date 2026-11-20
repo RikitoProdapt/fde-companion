@@ -96,6 +96,35 @@ test("スレッド再開中に中断された要約は新しい生成を開始�
   assert.equal(client.calls.some(([method]) => method === "turn/start"), false);
 });
 
+test("講義切替で初回処理を中断したスレッドIDを保存しない", async () => {
+  const controller = new AbortController(), client = new FakeTransport();
+  let saved = null;
+  const rpc = client.rpc.bind(client);
+  client.rpc = async (...args) => {
+    const result = await rpc(...args);
+    if (args[0] === "thread/start") controller.abort();
+    return result;
+  };
+  await assert.rejects(client.ask("first", { signal: controller.signal, onThread: id => { saved = id; } }), /停止/);
+  assert.equal(saved, null);
+  assert.equal(client.calls.some(([method]) => method === "turn/start"), false);
+});
+
+test("初回ターンが失敗したIDは保存せず、正常完了したIDだけ保存する", async () => {
+  const client = new FakeTransport();
+  let saved = null;
+  const rpc = client.rpc.bind(client);
+  client.rpc = async (...args) => {
+    if (args[0] === "turn/start") throw new Error("initial turn failed");
+    return rpc(...args);
+  };
+  await assert.rejects(client.ask("first", { onThread: id => { saved = id; } }), /initial turn failed/);
+  assert.equal(saved, null);
+  client.rpc = rpc;
+  await client.ask("retry", { onThread: id => { saved = id; } });
+  assert.equal(saved, "lecture-a");
+});
+
 test("中断した要約の遅延通知が次の質問を終了させない", () => {
   const client = new FakeTransport();
   client.cancelledTurnId = "old-summary";
