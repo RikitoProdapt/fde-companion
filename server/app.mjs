@@ -11,6 +11,7 @@ import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
 import { selectScreens, recordScreens } from "./screen-context.mjs";
+import { closeScreenSelector } from "./screen-selector.mjs";
 import { exportEnglishStock } from "./english-stock.mjs";
 
 const HELP =
@@ -266,7 +267,8 @@ export async function createApp({
     const nativeThread = store.nativeThread(chatId);
     const captions = nativeThread ? store.lectureDelta(chatId) : store.captions(100000);
     const frame = currentFrame || (screen ? latestSharedFrame() : null);
-    const plan = selectScreens(store, chatId, frame, !!currentFrame);
+    const plan = await selectScreens(store, chatId, frame, !!currentFrame);
+    if (signal?.aborted) throw new Error("回答を停止しました。");
     const history = nativeThread ? [] : store.messages(1000).filter(m => m.id !== userId && m.role !== "system" && m.text);
     const lecture = {};
     if (captions.length) lecture.captions = captions.map(({ id, text, at }) => ({ id, text, at }));
@@ -936,6 +938,7 @@ export async function createApp({
       clearInterval(timer);
       clearInterval(heartbeat);
       currentAbort?.abort();
+      await closeScreenSelector();
       for (const waiter of screenWaiters.values()) waiter.finish(new Error("アプリを終了しました。"));
       ai.close();
       translator.close();

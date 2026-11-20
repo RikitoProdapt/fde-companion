@@ -1,4 +1,5 @@
 import jpeg from "jpeg-js";
+import { selectRepresentatives } from "./screen-selector.mjs";
 const decoded = new Map();
 function decode(image) {
   if (decoded.has(image)) return decoded.get(image);
@@ -62,7 +63,7 @@ export function screenChanged(before, after) {
   }
 }
 
-export function selectScreens(store, chatId, current, forceCurrent = false) {
+export async function selectScreens(store, chatId, current, forceCurrent = false) {
   const reference = frame => store.db.prepare("SELECT f.* FROM frames f JOIN frame_deliveries d ON d.frame_id=f.id WHERE d.chat=? AND d.kind='sent' AND f.session=? AND f.image IS NOT NULL AND f.scene IS ? ORDER BY f.at DESC,f.rowid DESC LIMIT 1").get(chatId, store.id, frame.scene)
     || store.db.prepare("SELECT * FROM frames WHERE id=? AND session=? AND image IS NOT NULL").get(store.meta("frame:" + chatId) || "", store.id);
   const candidates = store.db.prepare("SELECT f.* FROM frames f WHERE f.session=? AND f.image IS NOT NULL AND f.importance IS NOT NULL AND f.id<>? AND NOT EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.chat=? AND d.frame_id=f.id) ORDER BY f.at,f.rowid").all(store.id, current?.id || "", chatId);
@@ -70,11 +71,18 @@ export function selectScreens(store, chatId, current, forceCurrent = false) {
   for (const [frame, role] of [...candidates.map(frame => [frame, "previous-important"]), [current, forceCurrent ? "requested-current" : "current"]]) {
     if (!frame?.image) continue;
     const previous = selected.findLast(item => item.scene === frame.scene) || reference(frame);
-    if (role !== "requested-current" && previous && !screenChanged(previous.image, frame.image)) covered.push(frame);
+    if (role !== "requested-current" && previous?.image === frame.image) covered.push(frame);
     else selected.push({ ...frame, role });
   }
-  if (selected.length >= 2 && !screenChanged(selected.at(-2).image, selected.at(-1).image)) covered.push(selected.splice(-2, 1)[0]);
-  return { selected, covered };
+  const sent = store.db.prepare("SELECT f.id,f.image FROM frames f JOIN frame_deliveries d ON d.frame_id=f.id WHERE d.chat=? AND d.kind='sent' AND f.session=? AND f.image IS NOT NULL ORDER BY f.at DESC,f.rowid DESC LIMIT 4").all(chatId, store.id);
+  try {
+    const result = await selectRepresentatives(selected, sent);
+    const keep = new Set(result.selected), replaced = new Set(result.covered);
+    return { selected: selected.filter(frame => keep.has(frame.id)), covered: [...covered, ...selected.filter(frame => replaced.has(frame.id))] };
+  } catch (error) {
+    console.warn("画像選別に失敗したため候補を保持します:", error.message);
+    return { selected, covered };
+  }
 }
 
 export function recordScreens(store, chatId, plan) {

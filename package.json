@@ -1,6 +1,6 @@
 {
   "name": "fde-companion",
-  "version": "1.7.64",
+  "version": "1.7.65",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +16,7 @@
     "check:ai": "node scripts/check-ai.mjs"
   },
   "dependencies": {
+    "@techstark/opencv-js": "5.0.0-release.1",
     "express": "^5.1.0",
     "jpeg-js": "^0.4.4",
     "katex": "^0.16.47",
