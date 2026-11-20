@@ -9,6 +9,47 @@ import { WebSocket } from "ws";
 import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
 
+test("次の発言がなくても更新の止まった末尾を翻訳し、後の修正も同じIDで訳し直す", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "fde-tail-test-"));
+  const calls = [];
+  const ai = { status: {}, start: async () => {}, close() {} };
+  const translator = { ...ai, async ask(prompt) {
+    const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+    calls.push(payload);
+    return JSON.stringify({ translations: payload.captions.map(row => ({ id: row.id, translation: "訳:" + row.text })) });
+  } };
+  const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44319, ai, translator, speech: { close() {} } });
+  app.http.listen(44319, "127.0.0.1");
+  await once(app.http, "listening");
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  const wait = async check => {
+    const deadline = Date.now() + 2000;
+    while (!check()) {
+      if (Date.now() > deadline) throw Error("Timed out");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  const ws = new WebSocket("ws://127.0.0.1:44319/extension?token=" + app.token, { origin: "chrome-extension://" + "a".repeat(32) });
+  await once(ws, "open");
+  ws.send(JSON.stringify({ type: "tabs", tabs: [{ id: 12, title: "Teams" }] }));
+  await wait(() => app.state().selectedTab === 12);
+  app.store.caption({ key: "12:last", text: "First version." });
+  const id = app.store.captions(1)[0].id;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(calls.length, 0);
+  const settle = () => app.store.db.prepare("UPDATE captions SET updated=? WHERE id=?").run(Date.now() - 5000, id);
+  settle();
+  await wait(() => app.store.translatedCaptions()[0]?.translation === "訳:First version.");
+  assert.equal(calls.length, 1);
+  app.store.caption({ key: "12:last", text: "Corrected version." });
+  assert.equal(app.store.translatedCaptions()[0].translation, null);
+  settle();
+  await wait(() => app.store.translatedCaptions()[0]?.translation === "訳:Corrected version.");
+  assert.equal(app.store.captions().length, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].captions[0].id, id);
+});
+
 test("当日の講義をインド時間の午前0時で検索し、過去講義の選択や旧マーカーに左右されない", () => {
   const store = new Store(":memory:");
   try {

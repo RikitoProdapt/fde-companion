@@ -97,6 +97,7 @@ export async function createApp({
     readerHealth = null;
   const readerFrames = new Map();
   const translationPending = new Map();
+  const translating = new Map();
   const screenWaiters = new Map();
   let translationJob = null, translationError = null;
   const existingCaption = store.captions(1)[0];
@@ -214,6 +215,8 @@ export async function createApp({
     return result;
   }
   function queueTranslation(row) {
+    if (translationPending.get(row.id)?.text === row.text || translating.get(row.id) === row.text ||
+        store.db.prepare("SELECT 1 FROM caption_translations WHERE caption_id=? AND source=?").get(row.id, row.text)) return;
     translationPending.set(row.id, { ...row, queuedAt: performance.now() });
   }
   function translatePending() {
@@ -222,6 +225,7 @@ export async function createApp({
       while (!closing && translationPending.size) {
         const started = performance.now();
         const pending = [...translationPending.values()];
+        for (const row of pending) translating.set(row.id, row.text);
         const captions = pending.map(({ id, text }) => ({ id, text }));
         const queueWaitMs = Math.round(started - Math.min(...pending.map(row => row.queuedAt)));
         let timing = null, receivedAt = null, published = false;
@@ -256,6 +260,7 @@ export async function createApp({
           if (closing) return;
           if (epoch === generation) translationError = error.message;
         } finally {
+          for (const row of pending) if (translating.get(row.id) === row.text) translating.delete(row.id);
           update();
           const finished = performance.now();
           const record = { ...(timing || { at: new Date().toISOString() }), captionCount: captions.length, contextCount: context.length, queueWaitMs, serverTotalMs: Math.round(finished - started), parseSavePublishMs: receivedAt === null ? null : Math.round(finished - receivedAt), published };
@@ -359,6 +364,16 @@ export async function createApp({
     }
   }
   const timer = summaryEnabled ? setInterval(() => enqueue(understand), 5000) : null;
+  let tailAttempt = null;
+  const tailTimer = setInterval(() => {
+    if (closing || inputSource !== "teams" || selectedTab == null) return;
+    const tail = store.db.prepare("SELECT id,text,updated FROM captions WHERE session=? AND source_key LIKE ? ORDER BY id DESC LIMIT 1").get(store.id, `${selectedTab}:%`);
+    if (!tail || Date.now() - tail.updated < 4000 || (tailAttempt?.id === tail.id && tailAttempt.text === tail.text)) return;
+    tailAttempt = { id: tail.id, text: tail.text };
+    queueTranslation(tail);
+    translatePending();
+  }, 1000);
+  tailTimer.unref();
   const heartbeat = setInterval(() => {
     for (const res of clients) res.write(": heartbeat\n\n");
     for (const ws of extensions)
@@ -947,6 +962,7 @@ export async function createApp({
       closing = true;
       generation++;
       clearInterval(timer);
+      clearInterval(tailTimer);
       clearInterval(heartbeat);
       currentAbort?.abort();
       await closeScreenSelector();
