@@ -68,6 +68,15 @@ test("通常の質問用接続の動作は維持する", async () => {
   assert.deepEqual(client.threadConfigs, [{}]);
 });
 
+test("質問用の広い圧縮閾値を既存スレッドの再開にも適用する", async () => {
+  const client = new FakeTransport({ reuseThread: true, autoCompactTokenLimit: 400000 });
+  await client.ask("continued", { threadId: "question-thread" });
+  await client.ask("next", { threadId: "question-thread" });
+  assert.equal(client.threadConfigs[0].model_auto_compact_token_limit, 400000);
+  assert.equal(client.calls.filter(([method]) => method === "thread/resume").length, 1);
+  assert.equal(client.calls.filter(([method]) => method === "thread/start").length, 0);
+});
+
 test("入力の受領はターンIDの一致で確認し、中断後の遅延通知では確定しない", async () => {
   for (const received of [true, false]) {
     const client = new FakeTransport({ reuseThread: true }), controller = new AbortController();

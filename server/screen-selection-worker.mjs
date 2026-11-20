@@ -1,54 +1,71 @@
 import { parentPort } from "node:worker_threads";
 import { coverage } from "./screen-coverage.mjs";
 
-parentPort.on("message", ({ id, frames, sent }) => {
+const comparisons = new Map();
+parentPort.on("message", ({ id, frames, sent, budgetMs = 1200 }) => {
   try {
-    const existing = frames.filter(
-      (frame) =>
-        frame === frames.at(-1) &&
-        frame.role !== "requested-current" &&
-        sent.length &&
-        coverage(
-          frame.image,
-          sent.slice(0, 1).map((item) => item.image),
-        ).covered,
-    );
-    const covered = existing.map((frame) => frame.id);
-    frames = frames.filter((frame) => !covered.includes(frame.id));
-    const anchors = new Set([frames.at(-1)?.id]);
-    if (frames[0]?.scene !== frames.at(-1)?.scene) anchors.add(frames[0]?.id);
-    const selected = frames.filter(
-      (frame) => anchors.has(frame.id) || frame.role === "requested-current",
-    );
-    const references = (frame) =>
-      [...selected, ...sent]
-        .filter((item) => item.id !== frame.id)
-        .slice(0, 8)
-        .map((item) => item.image);
+    const started = performance.now(),
+      deadline = started + budgetMs;
+    const metrics = {
+      candidates: frames.length,
+      compared: 0,
+      cached: 0,
+      deferred: 0,
+    };
+    const covered = [],
+      selected = [];
+    const represents = (frame, target) => {
+      if (frame.id === target.id || frame.image === target.image) return true;
+      if (!frame.scene || frame.scene !== target.scene) return false;
+      const key = frame.id + ":" + target.id;
+      if (comparisons.has(key)) {
+        metrics.cached++;
+        return comparisons.get(key);
+      }
+      if (performance.now() >= deadline) {
+        metrics.deferred++;
+        return false;
+      }
+      metrics.compared++;
+      const result = coverage(frame.image, [target.image], { deadline });
+      if (!result.error && !result.limited) {
+        if (comparisons.size >= 2048)
+          comparisons.delete(comparisons.keys().next().value);
+        comparisons.set(key, result.covered);
+      }
+      return result.covered;
+    };
+    const last = frames.at(-1);
     for (let i = frames.length - 1; i >= 0; i--) {
       const frame = frames[i];
-      if (anchors.has(frame.id) || frame.role === "requested-current") continue;
-      if (coverage(frame.image, references(frame)).covered)
+      if (
+        frame.role === "requested-current" ||
+        (i === 0 && frame.scene !== last.scene)
+      ) {
+        selected.push(frame);
+        continue;
+      }
+      const references = [...selected]
+        .reverse()
+        .filter((target) => target.scene === frame.scene)
+        .slice(0, 2);
+      if (!references.length)
+        references.push(
+          ...sent.filter((target) => target.scene === frame.scene).slice(0, 1),
+        );
+      if (references.some((target) => represents(frame, target)))
         covered.push(frame.id);
       else selected.push(frame);
     }
-    for (const frame of [...selected]) {
-      if (
-        !anchors.has(frame.id) &&
-        frame.role !== "requested-current" &&
-        coverage(frame.image, references(frame)).covered
-      ) {
-        selected.splice(selected.indexOf(frame), 1);
-        covered.push(frame.id);
-      }
-    }
     const keep = new Set(selected.map((frame) => frame.id));
+    metrics.elapsedMs = Math.round(performance.now() - started);
     parentPort.postMessage({
       id,
       selected: frames
         .filter((frame) => keep.has(frame.id))
         .map((frame) => frame.id),
       covered,
+      metrics,
     });
   } catch (error) {
     parentPort.postMessage({ id, error: error.message });

@@ -15,7 +15,7 @@ export function closeScreenSelector() {
   return previous?.terminate();
 }
 
-export function selectRepresentatives(frames, sent) {
+export function selectRepresentatives(frames, sent, { budgetMs = 1200 } = {}) {
   if (
     !frames.length ||
     (frames.length < 2 && !sent.length) ||
@@ -59,18 +59,19 @@ export function selectRepresentatives(frames, sent) {
   }
   return new Promise((resolve, reject) => {
     const id = ++nextId;
-    const timer = setTimeout(() => closeScreenSelector(), 20000);
+    const timer = setTimeout(() => closeScreenSelector(), 5000);
     pending.set(id, { resolve, reject, timer });
     try {
       worker.postMessage({
         id,
+        budgetMs,
         frames: frames.map(({ id, image, role, scene }) => ({
           id,
           image,
           role,
           scene,
         })),
-        sent: sent.map(({ id, image }) => ({ id, image })),
+        sent: sent.map(({ id, image, scene }) => ({ id, image, scene })),
       });
     } catch (error) {
       pending.delete(id);

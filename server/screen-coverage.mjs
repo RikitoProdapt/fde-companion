@@ -131,7 +131,7 @@ function image(value) {
   cache.set(value, result);
   return result;
 }
-function aligned(a, b, owned) {
+function aligned(a, b, owned, deadline) {
   const result = [{ ...b }];
   if (a.descriptors.empty() || b.descriptors.empty()) return result;
   const matcher = new cv.BFMatcher(cv.NORM_HAMMING, false),
@@ -148,7 +148,11 @@ function aligned(a, b, owned) {
     }
     list.delete();
   }
-  for (let iteration = 0; iteration < 2 && pairs.length >= 12; iteration++) {
+  for (
+    let iteration = 0;
+    iteration < 1 && pairs.length >= 12 && performance.now() < deadline;
+    iteration++
+  ) {
     const src = cv.matFromArray(
       pairs.length,
       1,
@@ -238,7 +242,7 @@ function smallMovingPatch(a, b, rect, owned) {
   cv.absdiff(old, now, delta);
   return cv.mean(delta)[0] > 8;
 }
-export function coverage(before, after) {
+export function coverage(before, after, { deadline = Infinity } = {}) {
   if (after.includes(before)) return { covered: true };
   if (!after.length) return { covered: false };
   const owned = [];
@@ -279,6 +283,8 @@ export function coverage(before, after) {
       allAligned.push(target);
     };
     for (const value of after) {
+      if (performance.now() >= deadline)
+        return { covered: false, limited: true };
       const b = image(value);
       if (a.width !== b.width || a.height !== b.height) continue;
       partners.push(b);
@@ -287,7 +293,10 @@ export function coverage(before, after) {
     }
     if (cv.countNonZero(mask) > 100)
       for (const b of partners) {
-        for (const target of aligned(a, b, owned).slice(1)) accumulate(target);
+        if (performance.now() >= deadline)
+          return { covered: false, limited: true };
+        for (const target of aligned(a, b, owned, deadline).slice(1))
+          accumulate(target);
         if (cv.countNonZero(mask) <= 100) break;
       }
     const labels = new cv.Mat(),
@@ -304,6 +313,8 @@ export function coverage(before, after) {
       ),
       missing = [];
     for (let i = 1; i < count; i++) {
+      if (performance.now() >= deadline)
+        return { covered: false, limited: true };
       const base = i * 5,
         [x, y, width, height, area] = stats.data32S.slice(base, base + 5);
       if (area < 4) continue;
@@ -325,6 +336,8 @@ export function coverage(before, after) {
         cv.CV_32S,
       );
       for (let i = 1; i < n; i++) {
+        if (performance.now() >= deadline)
+          return { covered: false, limited: true };
         const [x, y, w, h, area] = glyphStats.data32S.slice(i * 5, i * 5 + 5);
         if (h < 5 || h > 25 || w > 90 || area < 8) continue;
         const left = Math.max(0, x - 3),

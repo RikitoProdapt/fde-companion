@@ -5,7 +5,7 @@ import { createContext, runInContext } from "node:vm";
 import jpeg from "jpeg-js";
 import { screenChanged, selectScreens, recordScreens } from "../server/screen-context.mjs";
 import { Store } from "../server/store.mjs";
-import { closeScreenSelector } from "../server/screen-selector.mjs";
+import { closeScreenSelector, selectRepresentatives } from "../server/screen-selector.mjs";
 import { coverage } from "../server/screen-coverage.mjs";
 after(closeScreenSelector);
 
@@ -89,6 +89,23 @@ test("数字の小さな書き足しを送信前の差分判定で落とさな�
     const current = store.frame({ hash: "seven", image: picture([[100, 80, 2, 18, [0, 0, 0]], [94, 80, 8, 2, [0, 0, 0]]]), scene: "digits" });
     assert.deepEqual((await selectScreens(store, store.chatId, current)).selected.map(frame => frame.id), [first.id, current.id]);
   } finally { store.close(); }
+});
+
+test("選別の時間切れは画像を残し、比較結果を再利用し、別場面は照合しない", async () => {
+  const frames = [
+    { id: "cached-first", scene: "cache-board", image: picture([[30, 35, 80, 35, [200, 0, 0]]]) },
+    { id: "cached-last", scene: "cache-board", image: picture([[30, 35, 80, 35, [200, 0, 0]], [180, 90, 80, 35, [0, 0, 200]]]) },
+  ];
+  assert.deepEqual((await selectRepresentatives(frames, [], { budgetMs: 0 })).selected, frames.map(frame => frame.id));
+  const first = await selectRepresentatives(frames, []);
+  assert.deepEqual(first.selected, [frames[1].id]);
+  const repeat = await selectRepresentatives(frames, []);
+  assert.deepEqual(repeat.selected, first.selected);
+  assert.equal(repeat.metrics.compared, 0);
+  assert.ok(repeat.metrics.cached > 0);
+  const different = await selectRepresentatives(frames.map((frame, index) => ({ ...frame, scene: String(index) })), []);
+  assert.equal(different.selected.length, 2);
+  assert.equal(different.metrics.compared, 0);
 });
 
 test("質問までに蓄積した重要画面をすべて残し、受領後は再送しない", async () => {

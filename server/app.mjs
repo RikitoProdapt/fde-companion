@@ -67,7 +67,7 @@ export async function createApp({
   speech ??= new Speech(root);
   let inputSource = resume.inputSource === "microphone" ? "microphone" : "teams", microphoneSession = null;
   let switchingLecture = false;
-  ai ??= new Codex({ cwd: join(dataDir, "ai-workspace"), reuseThread: true, autoCompactTokenLimit: 96000 });
+  ai ??= new Codex({ cwd: join(dataDir, "ai-workspace"), reuseThread: true, autoCompactTokenLimit: 400000 });
   translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS, reuseThread: true, autoCompactTokenLimit: 96000 });
   const app = express();
   const http = createServer(app);
@@ -130,6 +130,7 @@ export async function createApp({
       store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason, shownMs: Math.round(value.shownMs), changes: Math.max(0, Math.min(100000, Number(value.changes) || 0)) }), frame.id);
     }
   }
+  let preparingScreens = false;
   function saveSharedFrame(image, scene = null, completedScene = null, keyframe = null) {
     if (typeof image !== "string" || image.length > 6500000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)) return;
     const hash = createHash("sha256").update(image).digest("hex");
@@ -141,6 +142,10 @@ export async function createApp({
     }
     store.meta("shared-frame:" + store.id, frame.id);
     screen = true;
+    if (!preparingScreens && !busy && !pendingQuestions && (keyframe?.reason === "stable-content" || completedScene)) {
+      preparingScreens = true;
+      selectScreens(store, store.chatId, frame).finally(() => { preparingScreens = false; });
+    }
     store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND image IS NOT NULL AND importance IS NULL AND id NOT IN (SELECT frame_id FROM frame_deliveries WHERE kind='sent') AND id NOT IN (SELECT value FROM meta WHERE key LIKE 'frame:%') AND id NOT IN (SELECT json_extract(context,'$.screen.frameId') FROM messages WHERE session=? AND json_valid(context) AND json_extract(context,'$.screen.frameId') IS NOT NULL) AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id, store.id);
     update();
     return frame;
@@ -264,10 +269,12 @@ export async function createApp({
     request,
     { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame } = {},
   ) {
+    const started = performance.now();
     const nativeThread = store.nativeThread(chatId);
     const captions = nativeThread ? store.lectureDelta(chatId) : store.captions(100000);
     const frame = currentFrame || (screen ? latestSharedFrame() : null);
     const plan = await selectScreens(store, chatId, frame, !!currentFrame);
+    const screenSelectionMs = Math.round(performance.now() - started);
     if (signal?.aborted) throw new Error("回答を停止しました。");
     const history = nativeThread ? [] : store.messages(1000).filter(m => m.id !== userId && m.role !== "system" && m.text);
     const lecture = {};
@@ -290,6 +297,10 @@ export async function createApp({
       signal,
       onDelta,
       outputSchema,
+      onTiming: record => {
+        const timing = { ...record, screenSelectionMs, imageCount: plan.selected.length, captionCount: captions.length, selection: plan.metrics };
+        appendFile(join(dataDir, "question-timing.jsonl"), JSON.stringify(timing) + "\n", "utf8").catch(() => console.warn("質問の時間計測ログを書き込めませんでした。"));
+      },
     });
     if (signal?.aborted) throw new Error("回答を停止しました。");
     markDelivered();

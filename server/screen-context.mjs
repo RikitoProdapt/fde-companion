@@ -74,11 +74,11 @@ export async function selectScreens(store, chatId, current, forceCurrent = false
     if (role !== "requested-current" && previous?.image === frame.image) covered.push(frame);
     else selected.push({ ...frame, role });
   }
-  const sent = store.db.prepare("SELECT f.id,f.image FROM frames f JOIN frame_deliveries d ON d.frame_id=f.id WHERE d.chat=? AND d.kind='sent' AND f.session=? AND f.image IS NOT NULL ORDER BY f.at DESC,f.rowid DESC LIMIT 4").all(chatId, store.id);
+  const sent = store.db.prepare("SELECT f.id,f.image,f.scene FROM frames f JOIN frame_deliveries d ON d.frame_id=f.id WHERE d.chat=? AND d.kind='sent' AND f.session=? AND f.image IS NOT NULL ORDER BY f.at DESC,f.rowid DESC LIMIT 4").all(chatId, store.id);
   try {
     const result = await selectRepresentatives(selected, sent);
     const keep = new Set(result.selected), replaced = new Set(result.covered);
-    return { selected: selected.filter(frame => keep.has(frame.id)), covered: [...covered, ...selected.filter(frame => replaced.has(frame.id))] };
+    return { selected: selected.filter(frame => keep.has(frame.id)), covered: [...covered, ...selected.filter(frame => replaced.has(frame.id))], metrics: result.metrics };
   } catch (error) {
     console.warn("画像選別に失敗したため候補を保持します:", error.message);
     return { selected, covered };
