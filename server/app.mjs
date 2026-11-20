@@ -264,12 +264,12 @@ export async function createApp({
   }
   async function lectureTurn(
     request,
-    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame, screenPlan } = {},
+    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame, screenPlan, recoverThread = false } = {},
   ) {
-    const captions = store.lectureDelta(chatId),
+    const captions = recoverThread ? store.captions(100000).map(({ id, text, speaker, at }) => ({ id, text, speaker, at })) : store.lectureDelta(chatId),
       frame = screenPlan ? screenPlan.selected.at(-1) : currentFrame || (screen ? latestSharedFrame() : null);
     const plan = screenPlan || selectScreens(store, chatId, frame, !!currentFrame);
-    const nativeThread = store.nativeThread(chatId),
+    const nativeThread = recoverThread ? undefined : store.nativeThread(chatId),
       newFrame = plan.selected.length > 0;
     const history = nativeThread
       ? []
@@ -277,16 +277,24 @@ export async function createApp({
           .messages(1000)
           .filter((m) => m.id !== userId && m.role !== "system" && m.text);
     const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: { status: screen ? "shared" : capture ? (screenHealth?.status || "waiting") : "stopped", updated: !!newFrame, at: frame?.at || null, images: plan.selected.map(f => ({ role: f.role, at: f.at, candidate: f.importance ? JSON.parse(f.importance) : null })) } }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
-    const result = await ai.ask(
-      prompt, {
-      threadId: nativeThread,
-      onThread: (id) => store.nativeThread(chatId, id),
-      image: plan.selected[0]?.image,
-      images: plan.selected.slice(1).map(f => f.image),
-      signal,
-      onDelta,
-      outputSchema,
-    });
+    let result;
+    try {
+      result = await ai.ask(
+        prompt, {
+          threadId: nativeThread,
+          onThread: (id) => store.nativeThread(chatId, id),
+          image: plan.selected[0]?.image,
+          images: plan.selected.slice(1).map(f => f.image),
+          signal,
+          onDelta,
+          outputSchema,
+        },
+      );
+    } catch (error) {
+      if (!recoverThread && nativeThread && !signal?.aborted && /failed to read thread:.*rollout.*is empty/s.test(error.message))
+        return lectureTurn(request, { chatId, signal, onDelta, outputSchema, userId, currentFrame, screenPlan, recoverThread: true });
+      throw error;
+    }
     if (signal?.aborted) throw new Error("回答を停止しました。");
     store.delivered(captions, chatId);
     recordScreens(store, chatId, plan);

@@ -88,6 +88,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
     screenAborts = 0;
     async start() {}
     async ask(prompt, options = {}) {
+      if (options.threadId === "empty-thread") throw new Error("failed to read thread: rollout at fixture.jsonl is empty");
       this.prompts.push(prompt);
       this.images.push(options.image);
       const thread = options.threadId || "thread-" + ++this.counter;
@@ -512,6 +513,16 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.deepEqual(remainingStocks.items.map(item => item.text), ['might be']);
   const afterDelete = await (await fetch(stockUrl + '/export?scope=all', { headers: localHeaders })).json();
   assert.doesNotMatch(afterDelete.markdown, /> explicit/);
+  app.store.message("user", "Preserve my earlier question");
+  app.store.message("assistant", "Preserve the earlier answer");
+  const beforeRecovery = app.store.messages().filter(message => message.role === "assistant").length;
+  app.store.nativeThread(app.store.chatId, "empty-thread");
+  await post("chat", { text: "Recover the lecture context" });
+  await wait(() => !app.state().busy && app.store.messages().filter(message => message.role === "assistant").length > beforeRecovery);
+  assert.notEqual(app.store.nativeThread(), "empty-thread");
+  const recoveredPayload = JSON.parse(ai.prompts.at(-1).slice(ai.prompts.at(-1).indexOf("\n") + 1));
+  assert.equal(recoveredPayload.lecture.captions.length, app.store.captions(100000).length);
+  assert.ok(recoveredPayload.previousConversation.length > 0);
   ws.close();
 });
 
