@@ -23,7 +23,7 @@ test("カーソル程度の再送を除外し、小さな色付き追記・コ�
   assert.equal(screenChanged("invalid", baseline), true);
 });
 
-test("前の未送信候補と現在画面を最大2枚選び、既出候補を再送しない", () => {
+test("未送信候補と現在画面を選び、既出候補を再送しない", () => {
   const store = new Store(":memory:");
   try {
     const prior = store.frame({ hash: "prior", image: picture([[50, 50, 100, 20, [0, 0, 0]]]), scene: "prior" });
@@ -38,6 +38,24 @@ test("前の未送信候補と現在画面を最大2枚選び、既出候補を�
     assert.equal(selectScreens(store, store.chatId, current).selected.length, 0);
     recordScreens(store, store.chatId, selectScreens(store, store.chatId, current));
     assert.equal(store.db.prepare("SELECT kind FROM frame_deliveries WHERE chat=? AND frame_id=?").get(store.chatId, current.id).kind, "sent", "同じ画面の再送を省いても送信済み記録は消さない");
+  } finally { store.close(); }
+});
+
+test("質問までに蓄積した重要画面をすべて残し、受領後は再送しない", () => {
+  const store = new Store(":memory:");
+  try {
+    const frames = [1, 2, 3].map(n => {
+      const frame = store.frame({ hash: "slide-" + n, image: picture([[n * 50, 50, 35, 35, [180, 0, 0]]]), scene: "slide-" + n });
+      store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run('{"reason":"stable-content"}', frame.id);
+      return frame;
+    });
+    const current = store.frame({ hash: "now", image: picture(), scene: "now" });
+    const plan = selectScreens(store, store.chatId, current);
+    assert.deepEqual(plan.selected.map(frame => frame.id), [...frames.map(frame => frame.id), current.id]);
+    assert.equal(store.db.prepare("SELECT count(*) AS n FROM frame_deliveries").get().n, 0);
+    recordScreens(store, store.chatId, plan);
+    store.meta("frame:" + store.chatId, current.id);
+    assert.deepEqual(selectScreens(store, store.chatId, current).selected, []);
   } finally { store.close(); }
 });
 

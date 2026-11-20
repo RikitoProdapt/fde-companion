@@ -180,7 +180,13 @@ export class Codex extends EventEmitter {
     const p = message.params;
     if (this.cancelledTurnId && (p?.turnId || p?.turn?.id) === this.cancelledTurnId) return;
     if (!this.active || p?.threadId !== this.active.threadId) return;
+    const turnId = p.turnId || p.turn?.id;
+    if (this.active.turnId && turnId && turnId !== this.active.turnId) return;
     this.active.timing?.notification(message.method, p);
+    if (message.method === "item/completed" && p.item?.type === "userMessage") {
+      this.active.inputTurnId = p.turnId;
+      if (p.turnId && this.active.turnId === p.turnId) this.active.confirmInput();
+    }
     if (message.method === "item/agentMessage/delta") {
       this.active.text += p.delta;
       this.active.onDelta?.(p.delta);
@@ -217,7 +223,7 @@ export class Codex extends EventEmitter {
   }
   async runTurn(
     prompt,
-    { image, images = [], onDelta, signal, threadId, onThread, outputSchema, timing } = {},
+    { image, images = [], onDelta, onInput, signal, threadId, onThread, outputSchema, timing } = {},
   ) {
     await this.interruption;
     await this.start();
@@ -260,12 +266,19 @@ export class Codex extends EventEmitter {
         const timer = setTimeout(() => {
           this.cancel();
         }, 180000);
-        this.active = {
+        const job = this.active = {
           threadId: thread.id,
           turnId: null,
           text: "",
           final: "",
           onDelta,
+          inputTurnId: null,
+          inputConfirmed: false,
+          confirmInput() {
+            if (this.inputConfirmed) return;
+            this.inputConfirmed = true;
+            onInput?.();
+          },
           timing,
           resolve,
           reject,
@@ -287,11 +300,13 @@ export class Codex extends EventEmitter {
         }, 45000, () => timing?.mark("stdioWritten"))
           .then(({ turn }) => {
             if (timing) { timing.record.turnId = turn.id; timing.mark("turnAcknowledged"); }
-            if (this.active?.threadId === thread.id)
-              this.active.turnId = turn.id;
+            if (this.active === job) {
+              job.turnId = turn.id;
+              if (job.inputTurnId === turn.id) job.confirmInput();
+            }
           })
           .catch((error) => {
-            if (this.active?.threadId === thread.id) {
+            if (this.active === job) {
               clearTimeout(timer);
               this.active = null;
               reject(error);

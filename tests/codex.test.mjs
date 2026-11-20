@@ -68,6 +68,31 @@ test("通常の質問用接続の動作は維持する", async () => {
   assert.deepEqual(client.threadConfigs, [{}]);
 });
 
+test("入力の受領はターンIDの一致で確認し、中断後の遅延通知では確定しない", async () => {
+  for (const received of [true, false]) {
+    const client = new FakeTransport({ reuseThread: true }), controller = new AbortController();
+    let notifyTurn, confirmed = 0, saved = 0;
+    const started = new Promise(resolve => { notifyTurn = resolve; });
+    const rpc = client.rpc.bind(client);
+    client.rpc = async (method, params, ...rest) => {
+      if (method === "turn/start") { notifyTurn(); return { turn: { id: "accepted-turn" } }; }
+      return rpc(method, params, ...rest);
+    };
+    const result = client.ask("question", { threadId: "lecture-a", signal: controller.signal, onInput: () => confirmed++, onThread: () => saved++ });
+    await started;
+    await new Promise(resolve => setImmediate(resolve));
+    client.receive({ method: "item/completed", params: { threadId: "lecture-a", turnId: "other-turn", item: { type: "userMessage" } } });
+    assert.equal(confirmed, 0);
+    const receipt = { method: "item/completed", params: { threadId: "lecture-a", turnId: "accepted-turn", item: { type: "userMessage" } } };
+    if (received) { client.receive(receipt); client.receive(receipt); }
+    controller.abort();
+    await assert.rejects(result, /停止/);
+    client.receive(receipt);
+    assert.equal(confirmed, received ? 1 : 0);
+    assert.equal(saved, 0);
+  }
+});
+
 test("コンパニオンの指示は新規・既存スレッドへ適用し、翻訳の指示と分離する", async () => {
   const client = new FakeTransport();
   await client.ask("question", { onThread() {} });

@@ -66,7 +66,7 @@ export async function createApp({
   speech ??= new Speech(root);
   let inputSource = resume.inputSource === "microphone" ? "microphone" : "teams", microphoneSession = null;
   let switchingLecture = false;
-  ai ??= new Codex({ cwd: join(dataDir, "ai-workspace") });
+  ai ??= new Codex({ cwd: join(dataDir, "ai-workspace"), reuseThread: true, autoCompactTokenLimit: 96000 });
   translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS, reuseThread: true, autoCompactTokenLimit: 96000 });
   const app = express();
   const http = createServer(app);
@@ -85,7 +85,6 @@ export async function createApp({
     currentAbort = null,
     pendingQuestions = 0;
   let lastAuto = 0,
-    screenRetryAt = 0,
     autoErrorUntil = 0,
     autoError = null,
     lastCaptionAt = null,
@@ -128,7 +127,6 @@ export async function createApp({
     const frame = store.db.prepare("SELECT id FROM frames WHERE session=? AND scene=? AND image IS NOT NULL ORDER BY at DESC,rowid DESC LIMIT 1").get(store.id, value.id);
     if (frame) {
       store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason, shownMs: Math.round(value.shownMs), changes: Math.max(0, Math.min(100000, Number(value.changes) || 0)) }), frame.id);
-      enqueue(ingestScreens);
     }
   }
   function saveSharedFrame(image, scene = null, completedScene = null, keyframe = null) {
@@ -138,8 +136,7 @@ export async function createApp({
     const previous = latestSharedFrame();
     const frame = previous?.hash === hash ? previous : store.frame({ hash, image, scene: typeof scene === "string" && scene.length <= 128 ? scene : null });
     if (keyframe?.reason === "stable-content" && Number.isFinite(keyframe.stableMs) && keyframe.stableMs >= 5000) {
-      const marked = store.db.prepare("UPDATE frames SET importance=? WHERE id=? AND importance IS NULL").run(JSON.stringify({ reason: "stable-content", stableMs: Math.round(keyframe.stableMs) }), frame.id);
-      if (marked.changes) enqueue(ingestScreens);
+      store.db.prepare("UPDATE frames SET importance=? WHERE id=? AND importance IS NULL").run(JSON.stringify({ reason: "stable-content", stableMs: Math.round(keyframe.stableMs) }), frame.id);
     }
     store.meta("shared-frame:" + store.id, frame.id);
     screen = true;
@@ -264,22 +261,28 @@ export async function createApp({
   }
   async function lectureTurn(
     request,
-    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame, screenPlan } = {},
+    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame } = {},
   ) {
-    const captions = store.lectureDelta(chatId),
-      frame = screenPlan ? screenPlan.selected.at(-1) : currentFrame || (screen ? latestSharedFrame() : null);
-    const plan = screenPlan || selectScreens(store, chatId, frame, !!currentFrame);
-    const nativeThread = store.nativeThread(chatId),
-      newFrame = plan.selected.length > 0;
-    const history = nativeThread
-      ? []
-      : store
-          .messages(1000)
-          .filter((m) => m.id !== userId && m.role !== "system" && m.text);
-    const prompt = `講義原文の更新と依頼です。\n${JSON.stringify({ lecture: { captions, screen: { status: screen ? "shared" : capture ? (screenHealth?.status || "waiting") : "stopped", updated: !!newFrame, at: frame?.at || null, images: plan.selected.map(f => ({ role: f.role, at: f.at, candidate: f.importance ? JSON.parse(f.importance) : null })) } }, previousConversation: history.map((m) => ({ role: m.role, text: m.text })), request })}`;
-    const result = await ai.ask(prompt, {
+    const nativeThread = store.nativeThread(chatId);
+    const captions = nativeThread ? store.lectureDelta(chatId) : store.captions(100000);
+    const frame = currentFrame || (screen ? latestSharedFrame() : null);
+    const plan = selectScreens(store, chatId, frame, !!currentFrame);
+    const history = nativeThread ? [] : store.messages(1000).filter(m => m.id !== userId && m.role !== "system" && m.text);
+    const lecture = {};
+    if (captions.length) lecture.captions = captions.map(({ id, text, at }) => ({ id, text, at }));
+    if (plan.selected.length) lecture.images = plan.selected.map(({ role, at }) => ({ role, at }));
+    const payload = { request };
+    if (Object.keys(lecture).length) payload.lecture = lecture;
+    if (history.length) payload.previousConversation = history.map(({ role, text }) => ({ role, text }));
+    const markDelivered = () => {
+      store.delivered(captions, chatId);
+      recordScreens(store, chatId, plan);
+      if (frame) store.meta("frame:" + chatId, frame.id);
+    };
+    const result = await ai.ask(JSON.stringify(payload), {
       threadId: nativeThread,
-      onThread: (id) => store.nativeThread(chatId, id),
+      onThread: id => store.nativeThread(chatId, id),
+      onInput: () => { if (nativeThread) markDelivered(); },
       image: plan.selected[0]?.image,
       images: plan.selected.slice(1).map(f => f.image),
       signal,
@@ -287,28 +290,8 @@ export async function createApp({
       outputSchema,
     });
     if (signal?.aborted) throw new Error("回答を停止しました。");
-    store.delivered(captions, chatId);
-    recordScreens(store, chatId, plan);
-    if (frame) store.meta("frame:" + chatId, frame.id);
+    markDelivered();
     return result;
-  }
-  async function ingestScreens() {
-    if (!capture || busy || pendingQuestions || Date.now() < screenRetryAt) return;
-    const plan = selectScreens(store, store.chatId, null);
-    if (!plan.selected.length) { recordScreens(store, store.chatId, plan); return; }
-    plan.selected = plan.selected.map(frame => ({ ...frame, role: "stable-keyframe" }));
-    const epoch = generation, abort = new AbortController();
-    busy = "screen";
-    currentAbort = abort;
-    update();
-    try {
-      await lectureTurn({ type: "screen-update", instruction: "添付画面と字幕の更新を講義の文脈として受け取り、後の質問・要約で参照してください。今は解説や要約を生成せず、OKだけ返してください。" }, { signal: abort.signal, screenPlan: plan });
-      if (epoch === generation && !abort.signal.aborted) { autoError = null; screenRetryAt = 0; }
-    } catch (error) {
-      if (epoch === generation && !abort.signal.aborted) { autoError = error.message; screenRetryAt = Date.now() + 15000; }
-    } finally {
-      if (currentAbort === abort) { busy = null; currentAbort = null; update(); }
-    }
   }
   async function understand({ force = false } = {}) {
     if (!summaryEnabled) return;
@@ -362,14 +345,13 @@ export async function createApp({
       }
     }
   }
-  // Important screens are delivered independently; summaries still require 300 new words.
-  const timer = setInterval(() => enqueue(async () => { await ingestScreens(); await understand(); }), 5000);
+  const timer = summaryEnabled ? setInterval(() => enqueue(understand), 5000) : null;
   const heartbeat = setInterval(() => {
     for (const res of clients) res.write(": heartbeat\n\n");
     for (const ws of extensions)
       if (ws.readyState === WebSocket.OPEN) ws.send('{"type":"ping"}');
   }, 20000);
-  timer.unref();
+  timer?.unref();
   heartbeat.unref();
   ai.on?.("status", update);
   translator.on?.("status", update);
@@ -477,7 +459,6 @@ export async function createApp({
         if (create) store.newSession();
         store.activate(create ? store.id : id);
         lastAuto = 0;
-        screenRetryAt = 0;
         autoError = null;
         autoErrorUntil = 0;
         translationError = null;
@@ -526,7 +507,7 @@ export async function createApp({
     capture = req.body.enabled;
     if (!capture) microphoneSession = null;
     if (!capture) { screen = false; screenHealth = null; }
-    if (!capture && (busy === "summary" || busy === "screen")) currentAbort?.abort();
+    if (!capture && busy === "summary") currentAbort?.abort();
     broadcast();
     update();
     res.json({ state: state() });
@@ -666,7 +647,7 @@ export async function createApp({
       },
     ) : Promise.resolve({});
     pendingQuestions++;
-    if ((busy === "summary" && automaticSummary) || busy === "screen") currentAbort?.abort();
+    if (busy === "summary" && automaticSummary) currentAbort?.abort();
     // Interrupt automatic summaries, then keep question turns in thread order.
     enqueue(async () => {
       if (epoch !== generation || chatEpoch !== chatGeneration) {

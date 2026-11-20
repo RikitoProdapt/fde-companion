@@ -65,15 +65,15 @@ export function screenChanged(before, after) {
 export function selectScreens(store, chatId, current, forceCurrent = false) {
   const reference = frame => store.db.prepare("SELECT f.* FROM frames f JOIN frame_deliveries d ON d.frame_id=f.id WHERE d.chat=? AND d.kind='sent' AND f.session=? AND f.image IS NOT NULL AND f.scene IS ? ORDER BY f.at DESC,f.rowid DESC LIMIT 1").get(chatId, store.id, frame.scene)
     || store.db.prepare("SELECT * FROM frames WHERE id=? AND session=? AND image IS NOT NULL").get(store.meta("frame:" + chatId) || "", store.id);
-  const candidate = store.db.prepare("SELECT f.* FROM frames f WHERE f.session=? AND f.image IS NOT NULL AND f.importance IS NOT NULL AND f.id<>? AND NOT EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.chat=? AND d.frame_id=f.id) ORDER BY f.at,f.rowid LIMIT 1").get(store.id, current?.id || "", chatId);
+  const candidates = store.db.prepare("SELECT f.* FROM frames f WHERE f.session=? AND f.image IS NOT NULL AND f.importance IS NOT NULL AND f.id<>? AND NOT EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.chat=? AND d.frame_id=f.id) ORDER BY f.at,f.rowid").all(store.id, current?.id || "", chatId);
   const selected = [], covered = [];
-  for (const [frame, role] of [[candidate, "previous-important"], [current, forceCurrent ? "requested-current" : "current"]]) {
+  for (const [frame, role] of [...candidates.map(frame => [frame, "previous-important"]), [current, forceCurrent ? "requested-current" : "current"]]) {
     if (!frame?.image) continue;
-    const previous = reference(frame);
+    const previous = selected.findLast(item => item.scene === frame.scene) || reference(frame);
     if (role !== "requested-current" && previous && !screenChanged(previous.image, frame.image)) covered.push(frame);
     else selected.push({ ...frame, role });
   }
-  if (selected.length === 2 && !screenChanged(selected[0].image, selected[1].image)) covered.push(selected.shift());
+  if (selected.length >= 2 && !screenChanged(selected.at(-2).image, selected.at(-1).image)) covered.push(selected.splice(-2, 1)[0]);
   return { selected, covered };
 }
 
