@@ -141,6 +141,36 @@ function App() {
     [error, setError] = useState("");
   const [questionQuote, setQuestionQuote] = useState(updateResume.current?.quote || "");
   const [screenWithQuestion, setScreenWithQuestion] = useState(false);
+  const [ctrlScreen, setCtrlScreen] = useState(false);
+  const ctrlScreenHeld = useRef(false);
+  const composer = useRef<HTMLFormElement>(null);
+  function enableCtrlScreen() {
+    ctrlScreenHeld.current = true;
+    setCtrlScreen(true);
+  }
+  useEffect(() => {
+    const release = () => {
+      if (!ctrlScreenHeld.current) return;
+      ctrlScreenHeld.current = false;
+      setCtrlScreen(false);
+      setScreenWithQuestion(false);
+    };
+    const down = (event: KeyboardEvent) => {
+      if (event.key === "Control" && composer.current?.contains(document.activeElement)) enableCtrlScreen();
+    };
+    const up = (event: KeyboardEvent) => { if (event.key === "Control") release(); };
+    const visibility = () => { if (document.hidden) release(); };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
   const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number; lectureId: string } | null>(null);
   const [frozenCaptions, setFrozenCaptions] = useState<AppState["captions"] | null>(null);
   const liveCaptions = useRef<AppState["captions"]>([]);
@@ -474,7 +504,7 @@ function App() {
     setError("");
     scrollState.current.chat.follow = true;
     try {
-      await api("chat", { text, captureScreen: screenWithQuestion && state.capture });
+      await api("chat", { text, captureScreen: (screenWithQuestion || ctrlScreenHeld.current) && state.capture });
       if (selectedQuote === undefined) setQuestionQuote(current => current === quote ? "" : current);
       if (clearDraft) setInput((draft) => draft.trim() === question ? "" : draft);
       textarea.current?.focus();
@@ -888,9 +918,9 @@ function App() {
               </button>
             ))}
           </div>
-          <form className="composer" onSubmit={submit}>
-            <button type="button" className="icon-button question-screen-toggle" aria-label="送信時に共有画面を取得" aria-pressed={screenWithQuestion && active}
-              title={screenWithQuestion && active ? "現在の共有画面を取得して質問する" : "送信時に共有画面を取得"}
+          <form className="composer" ref={composer} onSubmit={submit} onPointerDownCapture={event => { if (event.ctrlKey) enableCtrlScreen(); }}>
+            <button type="button" className="icon-button question-screen-toggle" aria-label="送信時に共有画面を取得" aria-pressed={(screenWithQuestion || ctrlScreen) && active}
+              title={ctrlScreen && active ? "画面を添付（Ctrlを離すとオフ）" : screenWithQuestion && active ? "画面添付を保持中（クリック、またはCtrlを押して離すと解除）" : "画面を添付（Ctrlを押しながら送信／クリックで保持）"}
               disabled={!active || !state?.extension || state.selectedTab == null || sending || starting || !online}
               onClick={() => setScreenWithQuestion(value => !value)}><Icon name="screen" size={16} /></button>
             <textarea
@@ -899,6 +929,7 @@ function App() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
+                if (e.ctrlKey) enableCtrlScreen();
                 if (
                   e.key === "Enter" &&
                   !e.shiftKey &&
