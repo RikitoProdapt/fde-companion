@@ -50,6 +50,7 @@
   font-size: 14px;
   font-synthesis: none;
   --pane-inset: 14px;
+  --app-inset: 12px;
   --control-size: 30px;
   --control-size-small: 24px;
   --control-size-toolbar: 28px;
@@ -74,6 +75,11 @@ body {
     radial-gradient(ellipse at 95% 4%, #34294530, transparent 50%),
     var(--canvas);
   height: 100dvh;
+  overflow: hidden;
+}
+#root {
+  height: 100dvh;
+  padding: var(--app-inset);
   overflow: hidden;
 }
 button,
@@ -144,8 +150,8 @@ summary {
 }
 /* Application layout */
 .app {
-  height: calc(100dvh - 24px);
-  margin: 12px;
+  height: 100%;
+  margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 12px minmax(0, var(--summary-width));
   grid-template-rows: 42px minmax(0, 1fr);
@@ -1918,10 +1924,9 @@ select:focus-visible,
 @media (max-width: 700px) {
   :root {
     --window-radius: 15px;
+    --app-inset: 6px;
   }
   .app {
-    margin: 6px;
-    height: calc(100dvh - 12px);
     grid-template-columns: minmax(0, 1fr) 8px minmax(130px, 30vw);
   }
   .tabs {
