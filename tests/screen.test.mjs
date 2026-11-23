@@ -1,13 +1,10 @@
-import test, { after } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createContext, runInContext } from "node:vm";
 import jpeg from "jpeg-js";
 import { screenChanged, selectScreens, recordScreens } from "../server/screen-context.mjs";
 import { Store } from "../server/store.mjs";
-import { closeScreenSelector, selectRepresentatives } from "../server/screen-selector.mjs";
-import { coverage } from "../server/screen-coverage.mjs";
-after(closeScreenSelector);
 
 function picture(rectangles = []) {
   const width = 320, height = 180, data = Buffer.alloc(width * height * 4, 255);
@@ -18,94 +15,34 @@ function picture(rectangles = []) {
   return "data:image/jpeg;base64," + jpeg.encode({ width, height, data }, 95).data.toString("base64");
 }
 
-test("カーソル程度の再送を除外し、小さな色付き追記・コード変更は残す", () => {
+test("微小な差は除外し、表・コードの変化と判定不能な画像は残す", () => {
   const baseline = picture();
+  assert.equal(screenChanged(baseline, baseline), false);
   assert.equal(screenChanged(baseline, picture([[100, 60, 2, 20, [0, 0, 0]]])), false);
-  assert.equal(screenChanged(baseline, picture([[100, 60, 3, 15, [200, 0, 0]]])), true);
+  assert.equal(screenChanged(baseline, picture([[100, 60, 3, 15, [200, 0, 0]]])), false);
   assert.equal(screenChanged(baseline, picture([[80, 70, 90, 10, [0, 0, 0]]])), true);
+  assert.equal(screenChanged(baseline, picture([[80, 70, 90, 30, [200, 0, 0]]])), true);
   assert.equal(screenChanged("invalid", baseline), true);
 });
 
-test("OpenCVは追記を集約し、数字・色変更・消された細い書き込みを保持する", () => {
-  const first = picture([[30, 35, 80, 35, [200, 0, 0]]]);
-  const finished = picture([[30, 35, 80, 35, [200, 0, 0]], [180, 90, 80, 35, [0, 0, 200]]]);
-  const one = picture([[100, 80, 2, 18, [0, 0, 0]]]);
-  const seven = picture([[100, 80, 2, 18, [0, 0, 0]], [94, 80, 8, 2, [0, 0, 0]]]);
-  for (const [before, targets, expected] of [
-    [first, [finished], true],
-    [finished, [first], false],
-    [one, [seven], false],
-    [first, [picture([[30, 35, 80, 35, [0, 0, 200]]])], false],
-    [picture([[100, 60, 3, 15, [200, 0, 0]]]), [picture()], false],
-  ]) {
-    const result = coverage(before, targets);
-    assert.equal(result.error, undefined);
-    assert.equal(result.covered, expected);
-    assert.equal(coverage(before, targets).covered, expected);
-  }
-  assert.equal(coverage("unreadable", [finished]).covered, false);
-});
-
-test("同じ場面の追記は代表へまとめ、明示した現在画面は必ず添付する", async () => {
+test("同じ基準で既出画像を省き、内容の違う途中画面と明示した現在画面を残す", async () => {
   const store = new Store(":memory:");
   try {
     const first = store.frame({ hash: "start", image: picture([[30, 35, 80, 35, [200, 0, 0]]]), scene: "board" });
     store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run('{"reason":"stable-content"}', first.id);
     const current = store.frame({ hash: "finish", image: picture([[30, 35, 80, 35, [200, 0, 0]], [180, 90, 80, 35, [0, 0, 200]]]), scene: "board" });
     const plan = await selectScreens(store, store.chatId, current, true);
-    assert.deepEqual(plan.selected.map(frame => frame.id), [current.id]);
-    assert.ok(plan.covered.some(frame => frame.id === first.id));
+    assert.deepEqual(plan.selected.map(frame => frame.id), [first.id, current.id]);
     assert.equal(store.db.prepare("SELECT count(*) AS n FROM frame_deliveries").get().n, 0);
     recordScreens(store, store.chatId, plan);
     store.meta("frame:" + store.chatId, current.id);
-    assert.deepEqual((await selectScreens(store, store.chatId, current)).selected, []);
-    assert.equal((await selectScreens(store, store.chatId, current, true)).selected[0].id, current.id);
+    const cursor = store.frame({ hash: "cursor", image: picture([[30, 35, 80, 35, [200, 0, 0]], [180, 90, 80, 35, [0, 0, 200]], [120, 10, 3, 5, [0, 0, 0]]]), scene: "another-generated-scene-id" });
+    const repeated = await selectScreens(store, store.chatId, cursor);
+    assert.deepEqual(repeated.selected, []);
+    recordScreens(store, store.chatId, repeated);
+    assert.equal((await selectScreens(store, store.chatId, cursor, true)).selected[0].id, cursor.id);
+    assert.equal(store.db.prepare("SELECT kind FROM frame_deliveries WHERE chat=? AND frame_id=?").get(store.chatId, current.id).kind, "sent");
   } finally { store.close(); }
-});
-
-test("未送信候補と現在画面を選び、既出候補を再送しない", async () => {
-  const store = new Store(":memory:");
-  try {
-    const prior = store.frame({ hash: "prior", image: picture([[50, 50, 100, 20, [0, 0, 0]]]), scene: "prior" });
-    store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason: "long-display", shownMs: 40000 }), prior.id);
-    const current = store.frame({ hash: "current", image: picture(), scene: "current" });
-    const first = await selectScreens(store, store.chatId, current);
-    assert.deepEqual(first.selected.map(f => f.role), ["previous-important", "current"]);
-    recordScreens(store, store.chatId, first); store.meta("frame:" + store.chatId, current.id);
-    const cursor = store.frame({ hash: "cursor", image: picture([[100, 60, 2, 20, [0, 0, 0]]]), scene: "current" });
-    assert.equal((await selectScreens(store, store.chatId, cursor)).selected.length, 1, "未確認の細い変更はカーソルと決めつけず残す");
-    assert.equal((await selectScreens(store, store.chatId, cursor, true)).selected[0].role, "requested-current");
-    assert.equal((await selectScreens(store, store.chatId, current)).selected.length, 0);
-    recordScreens(store, store.chatId, await selectScreens(store, store.chatId, current));
-    assert.equal(store.db.prepare("SELECT kind FROM frame_deliveries WHERE chat=? AND frame_id=?").get(store.chatId, current.id).kind, "sent", "同じ画面の再送を省いても送信済み記録は消さない");
-  } finally { store.close(); }
-});
-
-test("数字の小さな書き足しを送信前の差分判定で落とさない", async () => {
-  const store = new Store(":memory:");
-  try {
-    const first = store.frame({ hash: "one", image: picture([[100, 80, 2, 18, [0, 0, 0]]]), scene: "digits" });
-    store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run('{"reason":"stable-content"}', first.id);
-    const current = store.frame({ hash: "seven", image: picture([[100, 80, 2, 18, [0, 0, 0]], [94, 80, 8, 2, [0, 0, 0]]]), scene: "digits" });
-    assert.deepEqual((await selectScreens(store, store.chatId, current)).selected.map(frame => frame.id), [first.id, current.id]);
-  } finally { store.close(); }
-});
-
-test("選別の時間切れは画像を残し、比較結果を再利用し、別場面は照合しない", async () => {
-  const frames = [
-    { id: "cached-first", scene: "cache-board", image: picture([[30, 35, 80, 35, [200, 0, 0]]]) },
-    { id: "cached-last", scene: "cache-board", image: picture([[30, 35, 80, 35, [200, 0, 0]], [180, 90, 80, 35, [0, 0, 200]]]) },
-  ];
-  assert.deepEqual((await selectRepresentatives(frames, [], { budgetMs: 0 })).selected, frames.map(frame => frame.id));
-  const first = await selectRepresentatives(frames, []);
-  assert.deepEqual(first.selected, [frames[1].id]);
-  const repeat = await selectRepresentatives(frames, []);
-  assert.deepEqual(repeat.selected, first.selected);
-  assert.equal(repeat.metrics.compared, 0);
-  assert.ok(repeat.metrics.cached > 0);
-  const different = await selectRepresentatives(frames.map((frame, index) => ({ ...frame, scene: String(index) })), []);
-  assert.equal(different.selected.length, 2);
-  assert.equal(different.metrics.compared, 0);
 });
 
 test("質問までに蓄積した重要画面をすべて残し、受領後は再送しない", async () => {

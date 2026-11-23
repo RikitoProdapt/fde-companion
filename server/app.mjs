@@ -10,8 +10,7 @@ import { Store, lectureDate } from "./store.mjs";
 import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
-import { selectScreens, recordScreens } from "./screen-context.mjs";
-import { closeScreenSelector } from "./screen-selector.mjs";
+import { screenChanged, selectScreens, recordScreens } from "./screen-context.mjs";
 import { exportEnglishStock } from "./english-stock.mjs";
 
 const HELP =
@@ -131,22 +130,18 @@ export async function createApp({
       store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason, shownMs: Math.round(value.shownMs), changes: Math.max(0, Math.min(100000, Number(value.changes) || 0)) }), frame.id);
     }
   }
-  let preparingScreens = false;
-  function saveSharedFrame(image, scene = null, completedScene = null, keyframe = null) {
+  function saveSharedFrame(image, scene = null, completedScene = null, keyframe = null, force = false) {
     if (typeof image !== "string" || image.length > 6500000 || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/.test(image)) return;
     const hash = createHash("sha256").update(image).digest("hex");
     markScene(completedScene);
     const previous = latestSharedFrame();
-    const frame = previous?.hash === hash ? previous : store.frame({ hash, image, scene: typeof scene === "string" && scene.length <= 128 ? scene : null });
+    const duplicate = previous?.hash === hash || (!force && previous?.image && !screenChanged(previous.image, image));
+    const frame = duplicate ? previous : store.frame({ hash, image, scene: typeof scene === "string" && scene.length <= 128 ? scene : null });
     if (keyframe?.reason === "stable-content" && Number.isFinite(keyframe.stableMs) && keyframe.stableMs >= 5000) {
       store.db.prepare("UPDATE frames SET importance=? WHERE id=? AND importance IS NULL").run(JSON.stringify({ reason: "stable-content", stableMs: Math.round(keyframe.stableMs) }), frame.id);
     }
     store.meta("shared-frame:" + store.id, frame.id);
     screen = true;
-    if (!preparingScreens && !busy && !pendingQuestions && (keyframe?.reason === "stable-content" || completedScene)) {
-      preparingScreens = true;
-      selectScreens(store, store.chatId, frame).finally(() => { preparingScreens = false; });
-    }
     store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND image IS NOT NULL AND importance IS NULL AND id NOT IN (SELECT frame_id FROM frame_deliveries WHERE kind='sent') AND id NOT IN (SELECT value FROM meta WHERE key LIKE 'frame:%') AND id NOT IN (SELECT json_extract(context,'$.screen.frameId') FROM messages WHERE session=? AND json_valid(context) AND json_extract(context,'$.screen.frameId') IS NOT NULL) AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id, store.id);
     update();
     return frame;
@@ -819,8 +814,8 @@ export async function createApp({
         const message = JSON.parse(raw.toString());
         if (capture && message.tabId === selectedTab) {
           if (message.type === "shared-frame") {
-            const frame = saveSharedFrame(message.image, message.scene, message.completedScene, message.keyframe);
             const waiter = screenWaiters.get(message.requestId);
+            const frame = saveSharedFrame(message.image, message.scene, message.completedScene, message.keyframe, waiter?.tabId === message.tabId || message.change?.reason === "manual");
             if (frame && waiter?.tabId === message.tabId) waiter.finish(null, frame);
           }
           if (message.type === "screen-status" && ["ready", "not-found", "unreadable", "ambiguous"].includes(message.status)) {
@@ -965,7 +960,6 @@ export async function createApp({
       clearInterval(tailTimer);
       clearInterval(heartbeat);
       currentAbort?.abort();
-      await closeScreenSelector();
       for (const waiter of screenWaiters.values()) waiter.finish(new Error("アプリを終了しました。"));
       ai.close();
       translator.close();
