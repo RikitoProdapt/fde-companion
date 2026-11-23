@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.67時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.68時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 CodexのスレッドIDはターンの正常完了後に保存します。講義切替・停止・初回処理失敗で未完成のIDを再開先に残しません。
 
@@ -98,6 +98,8 @@ npm.cmd run setup:speech
 ```
 
 `Start.cmd` を実行して http://127.0.0.1:4318 を開きます。初回は `chrome://extensions` または `edge://extensions` でデベロッパーモードを有効にし、このプロジェクトの `extension` フォルダを読み込みます。Teamsタブを再読み込みせず、読み取り処理を登録します。字幕を使う場合はTeams側で字幕が既に表示されている必要があります。
+
+デスクトップの「FDE Traning Companion」ショートカットは `scripts/desktop-launch.ps1` を実行します。起動済みなら既定のブラウザで開き、未起動ならサーバーを非表示で起動して応答を待ちます。名前付きMutexで同時クリックを排他し、多重起動を防ぎます。既存の `dist` があればビルドせず、なければ初回ビルドします。ログは `.cache/desktop-server.log` と `.cache/desktop-server-error.log` です。別のアプリが4318番を使用している場合は、その画面を開かずエラーを表示します。
 
 マイク認識はfaster-whisperの `small.en` をCPU/int8でローカル実行します。約8秒の音声を1秒重ね、語の時刻で重複を除きます。音声ファイルは保存せず、認識のためメモリ上で一時保持します。認識結果の翻訳・質問・要約はOpenAIへ送信します。
 
