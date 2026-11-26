@@ -558,6 +558,7 @@ export async function createApp({
   let audioBusy = false;
   const audioSequences = new Map();
   app.post("/api/microphone/chunk", async (req, res) => {
+    const started = performance.now();
     const { session, sequence, pcm, overlap, at } = req.body;
     if (!capture || inputSource !== "microphone" || !microphoneSession || session !== microphoneSession)
       return res.status(409).json({ error: "マイク入力は停止中です。" });
@@ -570,8 +571,9 @@ export async function createApp({
     if (audioBusy) return res.status(409).json({ error: "音声認識が処理中です。" });
     audioBusy = true;
     const lectureId = store.id;
+    let timing, status = "failed";
     try {
-      const text = await speech.transcribe(pcm, overlap);
+      const text = await speech.transcribe(pcm, overlap, record => { timing = record; });
       if (capture && inputSource === "microphone" && microphoneSession === session && store.id === lectureId) {
         audioSequences.clear();
         audioSequences.set(session, sequence);
@@ -587,9 +589,14 @@ export async function createApp({
           update();
         }
       }
+      status = "completed";
       res.json({ ok: true });
     } catch (error) { res.status(503).json({ error: error.message }); }
-    finally { audioBusy = false; }
+    finally {
+      audioBusy = false;
+      const record = { ...timing, at: new Date().toISOString(), lectureId, sequence, status, audioMs: bytes.length / 64, clientQueueMs: Number.isFinite(req.body.clientQueueMs) && req.body.clientQueueMs >= 0 ? req.body.clientQueueMs : undefined, pendingChunks: Number.isInteger(req.body.pendingChunks) && req.body.pendingChunks >= 0 ? req.body.pendingChunks : undefined, serverTotalMs: Math.round(performance.now() - started) };
+      await appendFile(join(dataDir, "speech-timing.jsonl"), JSON.stringify(record) + "\n", "utf8").catch(() => console.warn("音声認識の時間計測ログを書き込めませんでした。"));
+    }
   });
   app.post("/api/teams", (req, res) => {
     if (req.body.tabId !== null && !teams.some((t) => t.id === req.body.tabId))

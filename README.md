@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.76時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.77時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 CodexのスレッドIDはターンの正常完了後に保存します。講義切替・停止・初回処理失敗で未完成のIDを再開先に残しません。
 
@@ -101,7 +101,7 @@ npm.cmd run setup:speech
 
 デスクトップの「FDE Traning Companion」ショートカットは `scripts/desktop-launch.ps1` を実行します。起動済みなら既定のブラウザで開き、未起動ならサーバーを非表示で起動して応答を待ちます。名前付きMutexで同時クリックを排他し、多重起動を防ぎます。既存の `dist` があればビルドせず、なければ初回ビルドします。ログは `.cache/desktop-server.log` と `.cache/desktop-server-error.log` です。別のアプリが4318番を使用している場合は、その画面を開かずエラーを表示します。
 
-マイク認識はfaster-whisperの `small.en` をCPU/int8でローカル実行します。約8秒の音声を1秒重ね、語の時刻で重複を除きます。音声ファイルは保存せず、認識のためメモリ上で一時保持します。認識結果の翻訳・質問・要約はOpenAIへ送信します。
+マイク認識はfaster-whisperの `small.en` をCPU/int8・4スレッド・beam_size=3でローカル実行します。8秒の音声を1秒重ねて7秒ごとに送り、語の時刻で重複を除きます。処理待ち件数を理由に録音・取得全体を停止しません。待機音声はPCMのままメモリに保持し、送信直前に符号化して順番に処理します。通常の停止では末尾を含めて処理を待ちます。キャンセル・実際の認識／接続エラーでは中断します。音声ファイルは保存しません。処理が継続的に入力より遅い場合、待ち時間とメモリ使用量は増加します。認識結果の翻訳・質問・要約はOpenAIへ送信します。
 
 通常は環境変数の指定は不要です。`CODEX_BIN` でCodex実行ファイルを指定できます。`FDE_RESUME_STATE` はサーバー再起動時の取得状態・入力元・選択タブを引き継ぐ内部用JSONです。モデルとeffortの既定値は `server/codex.mjs` と `server/app.mjs` にあります。APIキーを設定する構成ではありません。
 
@@ -155,6 +155,7 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 - `data/speech-small.en` / `.cache/speech-venv`：マイク認識モデルとPython環境。
 - `data/question-timing.jsonl`：サーバー受付から質問処理開始までの待ち、画面取得時間、取得待ち、画像準備、Codexの接続・圧縮・最初の出力・完了を記録します。`serverTotalMs` は受付から処理終了、`firstPublishedMs` は受付から最初の回答をSSE送信するまで、`durationMs` はCodex呼び出し区間です。画面取得は待ち行列と並行するため、区間時間を単純合計しません。本文・プロンプト・画像・認証情報は保存しません。
 - `data/question-client-timing.jsonl`：ブラウザの送信操作から最初の回答受信（`firstResponseMs`）、最初の表示反映（`firstRenderMs`）、完了受信（`completeMs`）、完了表示反映（`completeRenderMs`）までを記録します。表示反映はReact更新後に2回のrequestAnimationFrameを通った時刻による近似です。回答受信時と記録時のタブ表示状態も記録します。サーバーと共通の`requestId`で対応づけます。最初の反映・完了反映で各1行、質問本文や回答本文は含めません。更新後のブラウザから送信した質問が対象です。
+- `data/speech-timing.jsonl`：音声1処理につき1行。音声長、Pythonでの認識時間、モデル準備待ち、音声ワーカー往復、ブラウザの処理待ち時間・待機件数、サーバー処理全体を記録します。音声・認識本文・セッショントークン・エラー本文は記録しません。8秒音声が7秒ごとに到着するので、持続的に処理を追いつかせるには1処理平均を7秒未満にする必要があります。
 - `data/translation-timing.jsonl`：翻訳1処理につき1行の常時計測。本文・プロンプト・エラー本文・認証情報は含めず、時間・回数・サイズ・識別ID・トークン数などを記録します。容量上限・自動削除はありません。ローカルstdio書き込み完了はサービス到達確認とは区別します。
 - Codexの会話実体はCodex側のローカルセッションにも保存されます。アプリのDBとCodex側のセッションは別です。
 

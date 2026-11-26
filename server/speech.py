@@ -2,6 +2,7 @@
 import base64
 import json
 import sys
+import time
 import numpy as np
 from faster_whisper import WhisperModel
 
@@ -13,6 +14,7 @@ for line in sys.stdin:
         audio = np.frombuffer(base64.b64decode(request["pcm"]), dtype="<f4")
         if not np.isfinite(audio).all():
             raise ValueError("Invalid audio samples")
+        started = time.perf_counter()
         segments, _ = model.transcribe(
             audio, language="en", beam_size=3, temperature=0, vad_filter=True,
             condition_on_previous_text=False, word_timestamps=True,
@@ -21,6 +23,7 @@ for line in sys.stdin:
         overlap = request.get("overlap", 0)
         text = "".join(w.word for s in segments for w in (s.words or [])
                        if w.end > overlap + 0.04).strip()
-        print(json.dumps({"text": text}), flush=True)
+        timing = {"recognitionMs": round((time.perf_counter() - started) * 1000), "audioMs": round(len(audio) / 16)}
+        print(json.dumps({"text": text, "timing": timing}), flush=True)
     except Exception as error:
         print(json.dumps({"error": str(error)}), flush=True)

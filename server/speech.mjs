@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 
 export class Speech {
   constructor(root) { this.root = root; }
@@ -35,17 +36,23 @@ export class Speech {
         const pending = this.pending;
         this.pending = null;
         if (message.error) pending?.reject(new Error("音声認識に失敗しました。開始し直してください。"));
-        else pending?.resolve(message.text);
+        else pending?.resolve(message.text, message.timing);
       });
     });
     return this.starting;
   }
-  async transcribe(pcm, overlap) {
+  async transcribe(pcm, overlap, onTiming) {
+    const started = performance.now();
     await this.start();
+    const readyAt = performance.now();
     if (this.pending) throw new Error("音声認識が処理中です。");
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.child.kill(), 60000);
-      this.pending = { resolve: text => { clearTimeout(timer); resolve(text); }, reject: error => { clearTimeout(timer); reject(error); } };
+      this.pending = { resolve: (text, timing) => {
+        clearTimeout(timer);
+        onTiming?.({ ...timing, modelReadyWaitMs: Math.round(readyAt - started), speechRoundTripMs: Math.round(performance.now() - started) });
+        resolve(text);
+      }, reject: error => { clearTimeout(timer); reject(error); } };
       this.child.stdin.write(JSON.stringify({ pcm, overlap }) + "\n");
     });
   }

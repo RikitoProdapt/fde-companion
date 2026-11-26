@@ -170,7 +170,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
     summaryEnabled: true,
     ai,
     translator,
-    speech: { start: async () => {}, transcribe: async () => "Validation checks the data before saving.", close() {} },
+    speech: { start: async () => {}, transcribe: async (_pcm, _overlap, onTiming) => { onTiming?.({ recognitionMs: 2, modelReadyWaitMs: 0, speechRoundTripMs: 3 }); return "Validation checks the data before saving."; }, close() {} },
   });
   app.http.listen(44318, "127.0.0.1");
   await once(app.http, "listening");
@@ -422,8 +422,16 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.deepEqual(JSON.parse(app.store.messages().findLast(message => message.role === "user").context).screen, { status: "failed" });
   captureReady = true;
   caption();
-  const chunk = { session, sequence: 0, pcm: Buffer.alloc(64000).toString("base64"), overlap: 0, at: Date.now() };
+  const chunk = { session, sequence: 0, pcm: Buffer.alloc(64000).toString("base64"), overlap: 0, at: Date.now(), clientQueueMs: 100, pendingChunks: 4 };
   assert.equal((await post("microphone/chunk", chunk)).status, 200);
+  const speechTimingFile = join(dir, "speech-timing.jsonl");
+  await wait(() => existsSync(speechTimingFile) && readFileSync(speechTimingFile, "utf8").trim().endsWith("}"));
+  const speechTiming = JSON.parse(readFileSync(speechTimingFile, "utf8").trim());
+  assert.equal(speechTiming.audioMs, 1000);
+  assert.equal(speechTiming.recognitionMs, 2);
+  assert.equal(speechTiming.clientQueueMs, 100);
+  assert.equal(speechTiming.pendingChunks, 4);
+  assert.doesNotMatch(JSON.stringify(speechTiming), /Validation|pcm|transcription/);
   await wait(() => app.state().captions.at(-1)?.translation != null);
   assert.equal(app.state().captionSource, "microphone");
   assert.equal(app.state().captionCount, 3);

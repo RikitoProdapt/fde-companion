@@ -1,5 +1,5 @@
 type Chunk = { samples: Float32Array; overlap: number; at: number };
-export async function openMicrophone(send: (chunk: { pcm: string; overlap: number; at: number; sequence: number }) => Promise<void>, onError: (error: Error) => void) {
+export async function openMicrophone(send: (chunk: { pcm: string; overlap: number; at: number; sequence: number; clientQueueMs: number; pendingChunks: number }) => Promise<void>, onError: (error: Error) => void) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true }, video: false });
   let context: AudioContext | undefined;
   let stopped = false, sequence = 0, queued = 0, queue = Promise.resolve();
@@ -21,12 +21,15 @@ export async function openMicrophone(send: (chunk: { pcm: string; overlap: numbe
     node.port.onmessage = (event: MessageEvent<Chunk>) => {
       if (stopped) return;
       const { samples, overlap, at } = event.data;
-      if (++queued > 3) { void stop(); onError(new Error("文字起こしが音声に追いついていません。停止しました。")); return; }
-      const bytes = new Uint8Array(samples.buffer);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      const chunk = { pcm: btoa(binary), overlap, at: startedAt + at * 1000, sequence: sequence++ };
-      queue = queue.then(async () => { if (!stopped) await send(chunk); }).catch(error => { if (!stopped) { void stop(); onError(error); } }).finally(() => { queued--; });
+      queued++;
+      const queuedAt = performance.now(), chunkSequence = sequence++;
+      queue = queue.then(async () => {
+        if (stopped) return;
+        const bytes = new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+        let binary = "";
+        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+        await send({ pcm: btoa(binary), overlap, at: startedAt + at * 1000, sequence: chunkSequence, clientQueueMs: Math.round(performance.now() - queuedAt), pendingChunks: queued });
+      }).catch(error => { if (!stopped) { void stop(); onError(error); } }).finally(() => { queued--; });
     };
     let resumeTimer: ReturnType<typeof setTimeout> | undefined;
     try {
