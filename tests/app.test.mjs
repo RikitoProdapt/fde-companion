@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -155,6 +155,8 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
         this.questionGate.then(() => { options.signal?.removeEventListener("abort", abort); resolve(); });
         if (options.signal?.aborted) abort();
       });
+      options.onDelta?.("冪等性の説明です。");
+      options.onTiming?.({ at: new Date().toISOString(), status: "completed", durationMs: 1, marks: { firstDelta: 1 } });
       return "冪等性の説明です。";
     }
     close() {}
@@ -282,11 +284,23 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   assert.equal(app.store.meta("translation-thread:" + app.store.id), translationThread);
   await app.understand();
   assert.equal(ai.prompts.length, 1);
-  await post("chat", { text: "idempotent の意味は？" });
+  const timingRequestId = "00000000-0000-4000-8000-000000000001";
+  await post("chat", { text: "idempotent の意味は？", requestId: timingRequestId });
   await wait(() =>
     app.store.messages().some((m) => m.role === "assistant" && m.text),
   );
   assert.match(ai.prompts.at(-1), /An idempotent API/);
+  const serverTimingFile = join(dir, "question-timing.jsonl");
+  await wait(() => existsSync(serverTimingFile) && readFileSync(serverTimingFile, "utf8").includes(timingRequestId));
+  const measured = readFileSync(serverTimingFile, "utf8").trim().split("\n").map(JSON.parse).find(row => row.requestId === timingRequestId);
+  assert.equal(measured.status, "completed");
+  assert.ok(measured.serverTotalMs >= measured.firstPublishedMs);
+  assert.ok(Number.isFinite(measured.queueWaitMs));
+  assert.equal(measured.captureMs, 0);
+  assert.equal((await post("question-timing", { requestId: timingRequestId, phase: "complete-render", visible: true, firstRenderMs: 40, completeRenderMs: 80, text: "PRIVATE_TEXT" })).status, 200);
+  assert.doesNotMatch(readFileSync(join(dir, "question-client-timing.jsonl"), "utf8"), /PRIVATE_TEXT/);
+  assert.equal((await post("question-timing", { requestId: timingRequestId, phase: "complete-render", visible: true, firstRenderMs: -1, completeRenderMs: 80 })).status, 400);
+  assert.equal((await post("chat", { text: "invalid id", requestId: "invalid" })).status, 400);
   assert.equal(ai.threads[0], ai.threads[1]);
   assert.doesNotMatch(ai.prompts.at(-1), /冪等性の説明/);
   await post("chat", { text: "具体例は？" });

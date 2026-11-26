@@ -267,7 +267,7 @@ export async function createApp({
   }
   async function lectureTurn(
     request,
-    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame } = {},
+    { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame, questionTiming } = {},
   ) {
     const started = performance.now();
     const nativeThread = store.nativeThread(chatId);
@@ -299,7 +299,8 @@ export async function createApp({
       outputSchema,
       onTiming: record => {
         const timing = { ...record, screenSelectionMs, imageCount: plan.selected.length, captionCount: captions.length, selection: plan.metrics };
-        appendFile(join(dataDir, "question-timing.jsonl"), JSON.stringify(timing) + "\n", "utf8").catch(() => console.warn("質問の時間計測ログを書き込めませんでした。"));
+        if (questionTiming) questionTiming.model = timing;
+        else appendFile(join(dataDir, "question-timing.jsonl"), JSON.stringify(timing) + "\n", "utf8").catch(() => console.warn("質問の時間計測ログを書き込めませんでした。"));
       },
     });
     if (signal?.aborted) throw new Error("回答を停止しました。");
@@ -622,7 +623,27 @@ export async function createApp({
     enqueue(() => understand({ force: true }));
     res.status(202).json({ ok: true });
   });
+  const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  app.post("/api/question-timing", async (req, res) => {
+    const { requestId, phase, visible } = req.body;
+    if (typeof requestId !== "string" || !requestIdPattern.test(requestId) || !["first-render", "complete-render"].includes(phase) || typeof visible !== "boolean") return res.status(400).json({ error: "計測値が不正です。" });
+    const record = { at: new Date().toISOString(), requestId, phase, visible };
+    if (typeof req.body.responseVisible === "boolean") record.responseVisible = req.body.responseVisible;
+    for (const key of ["postAckMs", "firstResponseMs", "firstRenderMs", "completeMs", "completeRenderMs"]) {
+      const value = req.body[key];
+      if (value === undefined) continue;
+      if (!Number.isFinite(value) || value < 0) return res.status(400).json({ error: "計測値が不正です。" });
+      record[key] = value;
+    }
+    if (record.firstRenderMs === undefined || (phase === "complete-render" && record.completeRenderMs === undefined)) return res.status(400).json({ error: "計測値が不足しています。" });
+    await appendFile(join(dataDir, "question-client-timing.jsonl"), JSON.stringify(record) + "\n", "utf8");
+    res.json({ ok: true });
+  });
   app.post("/api/chat", (req, res) => {
+    const requestStarted = performance.now();
+    const requestId = req.body.requestId ?? randomUUID();
+    if (typeof requestId !== "string" || !requestIdPattern.test(requestId)) return res.status(400).json({ error: "質問IDが不正です。" });
+    const questionTiming = { requestId, receivedAt: new Date().toISOString(), captureMs: 0 };
     const captureScreen = req.body.captureScreen === true;
     if (captureScreen && (!capture || selectedTab == null || !extensions.size)) return res.status(409).json({ error: "開始して、画面を取得するTeamsタブを選択してください。" });
     const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
@@ -654,8 +675,10 @@ export async function createApp({
     // Capture the screen at submission time, independently of the AI turn queue.
     // Settle errors here too: the queued turn may not consume the result yet.
     screenStatus("capturing");
+    const captureStarted = performance.now();
     const screenResult = captureScreen ? captureCurrentScreen(abort.signal).then(
       frame => {
+        questionTiming.captureMs = Math.round(performance.now() - captureStarted);
         if (epoch !== generation || chatEpoch !== chatGeneration) {
           screenStatus("cancelled");
           return { error: new Error("回答を停止しました。") };
@@ -665,6 +688,7 @@ export async function createApp({
         return { frame };
       },
       error => {
+        questionTiming.captureMs = Math.round(performance.now() - captureStarted);
         screenStatus(abort.signal.aborted ? "cancelled" : "failed");
         return { error };
       },
@@ -680,13 +704,16 @@ export async function createApp({
         return;
       }
       busy = "answer";
+      questionTiming.queueWaitMs = Math.round(performance.now() - requestStarted);
       currentAbort = abort;
       const assistant = store.message("assistant", "", evidence);
       notify("message", { message: assistant });
       update();
       let answer = "";
       try {
+        const screenWaitStarted = performance.now();
         const { frame: currentFrame, error: captureError } = await screenResult;
+        questionTiming.captureWaitMs = Math.round(performance.now() - screenWaitStarted);
         if (captureError) throw captureError;
         if (currentFrame) {
           evidence.frameAt = currentFrame.at;
@@ -699,6 +726,7 @@ export async function createApp({
             userId: user.id,
             signal: abort.signal,
             currentFrame,
+            questionTiming,
             onDelta: (delta) => {
               if (
                 epoch !== generation ||
@@ -707,24 +735,29 @@ export async function createApp({
               )
                 return;
               answer += delta;
+              if (delta && questionTiming.firstPublishedMs === undefined) questionTiming.firstPublishedMs = Math.round(performance.now() - requestStarted);
               store.updateMessage(assistant.id, answer);
-              notify("delta", { id: assistant.id, delta });
+              notify("delta", { id: assistant.id, delta, requestId });
             },
           },
         );
         if (epoch === generation && chatEpoch === chatGeneration) {
           screenStatus("sent");
           store.updateMessage(assistant.id, result);
-          notify("complete", { id: assistant.id, text: result });
+          notify("complete", { id: assistant.id, text: result, requestId });
+          questionTiming.status = "completed";
         }
       } catch (e) {
         if (!capturedFrame) screenStatus(abort.signal.aborted ? "cancelled" : "failed");
         if (epoch === generation && chatEpoch === chatGeneration) {
           const text = (answer ? answer + "\n\n" : "") + "⚠ " + e.message;
           store.updateMessage(assistant.id, text);
-          notify("complete", { id: assistant.id, text });
+          notify("complete", { id: assistant.id, text, requestId });
         }
+        questionTiming.status = abort.signal.aborted ? "cancelled" : "failed";
       } finally {
+        const record = { ...questionTiming.model, requestId, receivedAt: questionTiming.receivedAt, status: questionTiming.status || "cancelled", queueWaitMs: questionTiming.queueWaitMs, captureMs: questionTiming.captureMs, captureWaitMs: questionTiming.captureWaitMs, firstPublishedMs: questionTiming.firstPublishedMs, serverTotalMs: Math.round(performance.now() - requestStarted) };
+        await appendFile(join(dataDir, "question-timing.jsonl"), JSON.stringify(record) + "\n", "utf8").catch(() => console.warn("質問の時間計測ログを書き込めませんでした。"));
         pendingQuestions--;
         if (currentAbort === abort) {
           busy = null;

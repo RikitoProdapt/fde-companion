@@ -13,6 +13,7 @@ import { openMicrophone } from "./microphone.ts";
 import { SlideGallery } from "./SlideGallery.tsx";
 import { EnglishStock } from "./EnglishStock.tsx";
 import { readUpdateResume, saveUpdateResume, clearUpdateResume, connectionError } from "./update-session.ts";
+import { QuestionTimings } from "./question-timing.ts";
 
 const QUICK_QUESTIONS = [
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
@@ -198,6 +199,7 @@ function App() {
     [frameBusy, setFrameBusy] = useState(false),
     [now, setNow] = useState(Date.now());
   const token = useRef("");
+  const questionTimings = useRef(new QuestionTimings());
   const microphone = useRef<Awaited<ReturnType<typeof openMicrophone>> | null>(null);
   const microphoneSession = useRef<string | undefined>(undefined);
   const wantsCapture = useRef(false);
@@ -343,21 +345,26 @@ function App() {
                 ? old
                 : [...old, item.message],
             );
-          if (item.type === "delta")
+          if (item.type === "delta") {
+            if (item.delta) questionTimings.current.received(item.requestId, item.id, false, document.visibilityState === "visible");
             setMessages((old) =>
               old.map((m) =>
                 m.id === item.id ? { ...m, text: m.text + item.delta } : m,
               ),
             );
-          if (item.type === "complete")
+          }
+          if (item.type === "complete") {
+            if (item.text) questionTimings.current.received(item.requestId, item.id, true, document.visibilityState === "visible");
             setMessages((old) =>
               old.map((m) =>
                 m.id === item.id ? { ...m, text: item.text } : m,
               ),
             );
+          }
           if (item.type === "message-context")
             setMessages(old => old.map(message => message.id === item.id ? { ...message, context: item.context } : message));
           if (item.type === "reset") {
+            questionTimings.current.jobs.clear();
             setMessages(item.messages);
           }
         };
@@ -375,6 +382,12 @@ function App() {
     };
   }, [api]);
   const lastMessage = messages.at(-1);
+  useLayoutEffect(() => {
+    questionTimings.current.rendered(messages, done => requestAnimationFrame(() => requestAnimationFrame(done)), row => {
+      void api("question-timing", row).catch(() => console.warn("質問の表示時間を保存できませんでした。"));
+    }, () => document.visibilityState === "visible");
+  }, [messages, api]);
+  useEffect(() => () => questionTimings.current.jobs.clear(), []);
   const subtitleContent = JSON.stringify(displayedCaptions.map(caption => [caption.id, caption.text, caption.translation]));
   useEffect(() => {
     selectingText.current = false;
@@ -501,15 +514,19 @@ function App() {
     const text = quote ? quote.split("\n").map(line => "> " + line).join("\n") + "\n\n" + question : question;
     if (!question || sending || !state || !online) return;
     if (text.length > 6000) { setError("引用と質問を合わせて6000文字以内にしてください。"); return; }
+    const requestId = crypto.randomUUID();
+    questionTimings.current.start(requestId);
     setSending(true);
     setError("");
     scrollState.current.chat.follow = true;
     try {
-      await api("chat", { text, captureScreen: (screenWithQuestion || ctrlScreenHeld.current) && state.capture });
+      await api("chat", { text, requestId, captureScreen: (screenWithQuestion || ctrlScreenHeld.current) && state.capture });
+      questionTimings.current.ack(requestId);
       if (selectedQuote === undefined) setQuestionQuote(current => current === quote ? "" : current);
       if (clearDraft) setInput((draft) => draft.trim() === question ? "" : draft);
       textarea.current?.focus();
     } catch (e) {
+      questionTimings.current.drop(requestId);
       setError((e as Error).message);
     } finally {
       setSending(false);

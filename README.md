@@ -2,7 +2,7 @@
 
 英語のFDE研修に並走するローカルWebアプリです。Teams字幕またはPCマイクの文字起こしと、Teamsの共有画面を講義の文脈として蓄積し、日本語で質問・翻訳・要約を読めます。
 
-この資料は **v1.7.75時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
+この資料は **v1.7.76時点の実装**を説明します。開発するAIは先に [AGENTS.md](AGENTS.md) の開発方針とTeamsの禁止事項を読んでください。UIの規則は [DESIGN.md](DESIGN.md)、AIへの実際の指示は [server/prompts.mjs](server/prompts.mjs) が参照先です。
 
 CodexのスレッドIDはターンの正常完了後に保存します。講義切替・停止・初回処理失敗で未完成のIDを再開先に残しません。
 
@@ -115,6 +115,7 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 
 | ファイル | 役割 |
 |---|---|
+| `src/question-timing.ts` | 送信から回答の受信・表示反映までのブラウザ計測 |
 | `src/main.tsx` | 画面、操作、SSE反映、スクロール、添付画像の表示 |
 | `src/SlideGallery.tsx` | AIへ渡した画面の講義別一覧・遅延読み込み・拡大 |
 | `src/style.css` | 共通変数・部品・ペインのスタイル |
@@ -133,7 +134,7 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 | `extension/bridge.js` | ローカルアプリと拡張のペアリング |
 | `tests/*.test.mjs` | 外部AIをモックした基本・回帰確認 |
 
-主なAPIは、初期状態の `GET /api/bootstrap`、状態・回答のSSE `GET /api/events`、質問の `POST /api/chat`、要約の `POST /api/summary`、講義の `/api/lectures/*`、入力・取得の `/api/input`・`/api/teams`・`/api/capture` です。質問画像は `GET /api/messages/:id/screen`、拡張接続はWebSocket `/extension`。初期状態以外のAPIはローカルトークン認証を要求し、画像URLにはトークンを埋め込みません。詳細な入出力・残存する内部APIは `server/app.mjs` を参照してください。
+主なAPIは、初期状態の `GET /api/bootstrap`、状態・回答のSSE `GET /api/events`、質問の `POST /api/chat`、要約の `POST /api/summary`、講義の `/api/lectures/*`、入力・取得の `/api/input`・`/api/teams`・`/api/capture` です。質問のブラウザ計測は `POST /api/question-timing`（認証付き、許可した数値・ID・表示状態だけを保存）、質問画像は `GET /api/messages/:id/screen`、拡張接続はWebSocket `/extension`。初期状態以外のAPIはローカルトークン認証を要求し、画像URLにはトークンを埋め込みません。詳細な入出力・残存する内部APIは `server/app.mjs` を参照してください。
 
 ## 保存データと計測
 
@@ -152,7 +153,8 @@ React 19 / TypeScript / Vite 6、Express 5、Node.js組み込みSQLite、WebSock
 - `data/lecture.sqlite`：講義原文・訳・要約・質問履歴・画像と紐付け、CodexスレッドIDなど。
 - `data/local-token`：ローカルアプリと拡張の認証情報。説明資料に含めないでください。
 - `data/speech-small.en` / `.cache/speech-venv`：マイク認識モデルとPython環境。
-- `data/question-timing.jsonl`：質問1処理につき1行。画像選別時間・比較回数・字幕数・送信画像数と、Codexの接続・圧縮・最初の回答・完了までの時間を記録します。本文・プロンプト・画像・認証情報は保存しません。
+- `data/question-timing.jsonl`：サーバー受付から質問処理開始までの待ち、画面取得時間、取得待ち、画像準備、Codexの接続・圧縮・最初の出力・完了を記録します。`serverTotalMs` は受付から処理終了、`firstPublishedMs` は受付から最初の回答をSSE送信するまで、`durationMs` はCodex呼び出し区間です。画面取得は待ち行列と並行するため、区間時間を単純合計しません。本文・プロンプト・画像・認証情報は保存しません。
+- `data/question-client-timing.jsonl`：ブラウザの送信操作から最初の回答受信（`firstResponseMs`）、最初の表示反映（`firstRenderMs`）、完了受信（`completeMs`）、完了表示反映（`completeRenderMs`）までを記録します。表示反映はReact更新後に2回のrequestAnimationFrameを通った時刻による近似です。回答受信時と記録時のタブ表示状態も記録します。サーバーと共通の`requestId`で対応づけます。最初の反映・完了反映で各1行、質問本文や回答本文は含めません。更新後のブラウザから送信した質問が対象です。
 - `data/translation-timing.jsonl`：翻訳1処理につき1行の常時計測。本文・プロンプト・エラー本文・認証情報は含めず、時間・回数・サイズ・識別ID・トークン数などを記録します。容量上限・自動削除はありません。ローカルstdio書き込み完了はサービス到達確認とは区別します。
 - Codexの会話実体はCodex側のローカルセッションにも保存されます。アプリのDBとCodex側のセッションは別です。
 
