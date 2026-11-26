@@ -37,18 +37,7 @@ type Message = {
 type ScrollPosition = {
   top: number;
   follow: boolean;
-  anchor: { id: string; offset: number } | null;
 };
-
-function visibleCaptionAnchor(el: HTMLDivElement): ScrollPosition["anchor"] {
-  const top = el.getBoundingClientRect().top;
-  for (const row of el.querySelectorAll<HTMLElement>(".subtitle-pair")) {
-    const rect = row.getBoundingClientRect();
-    if (rect.bottom > top && row.dataset.captionId)
-      return { id: row.dataset.captionId, offset: rect.top - top };
-  }
-  return null;
-}
 type AppState = {
   inputSource: "teams" | "microphone";
   capture: boolean;
@@ -273,8 +262,8 @@ function App() {
     return () => { document.removeEventListener("selectionchange", update); document.removeEventListener("pointerup", finish); document.removeEventListener("pointercancel", finish); window.removeEventListener("resize", update); };
   }, [rightTab]);
   const scrollState = useRef<Record<"chat" | "subtitles", ScrollPosition>>({
-    chat: { top: 0, follow: true, anchor: null },
-    subtitles: { top: 0, follow: true, anchor: null },
+    chat: { top: 0, follow: true },
+    subtitles: { top: 0, follow: true },
   });
 
   const api = useCallback(async (path: string, body?: unknown, method?: "DELETE") => {
@@ -389,7 +378,7 @@ function App() {
     }, () => document.visibilityState === "visible");
   }, [messages, api]);
   useEffect(() => () => questionTimings.current.jobs.clear(), []);
-  const subtitleContent = JSON.stringify(displayedCaptions.map(caption => [caption.id, caption.text, caption.translation]));
+  const subtitleContent = useMemo(() => JSON.stringify(displayedCaptions.map(caption => [caption.id, caption.text, caption.translation])), [displayedCaptions]);
   useEffect(() => {
     selectingText.current = false;
     setFrozenCaptions(null); setSelectionAction(null); setSavedSelection("");
@@ -399,8 +388,7 @@ function App() {
     const el = scrollBox.current;
     if (!el) return;
     const saved = scrollState.current.chat;
-    el.scrollTop = saved.follow ? el.scrollHeight : saved.top;
-    saved.top = el.scrollTop;
+    if (saved.follow) { el.scrollTop = el.scrollHeight; saved.top = el.scrollTop; }
   }, [lastMessage?.id, lastMessage?.text]);
   useLayoutEffect(() => {
     const el = subtitleScroll.current;
@@ -409,13 +397,7 @@ function App() {
     // Preserve the current selection while captions or translations update.
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
-    if (saved.follow) el.scrollTop = el.scrollHeight;
-    else if (saved.anchor) {
-      const row = el.querySelector<HTMLElement>(`[data-caption-id="${saved.anchor.id}"]`);
-      if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.anchor.offset;
-    } else el.scrollTop = saved.top;
-    saved.top = el.scrollTop;
-    saved.anchor = visibleCaptionAnchor(el);
+    if (saved.follow) { el.scrollTop = el.scrollHeight; saved.top = el.scrollTop; }
   }, [rightTab, subtitleContent]);
   useEffect(() => {
     const el = textarea.current;
@@ -662,7 +644,7 @@ function App() {
       setInput("");
       setQuestionQuote("");
       setHistoryOpen(false);
-      scrollState.current = { chat: { top: 0, follow: true, anchor: null }, subtitles: { top: 0, follow: true, anchor: null } };
+      scrollState.current = { chat: { top: 0, follow: true }, subtitles: { top: 0, follow: true } };
       if (lectureMenu.current) lectureMenu.current.open = false;
     } catch (e) { setError((e as Error).message); }
     finally { setChangingLecture(false); }
@@ -708,7 +690,6 @@ function App() {
       } else { wantsCapture.current = false; setError((e as Error).message); }
     } finally { reconnecting.current = false; }
   };
-  const time = (at: number) => new Date(at).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
   return (
     <div
       className={"app" + (resizing ? " resizing" : "")}
@@ -867,45 +848,21 @@ function App() {
           className="conversation pane-scroll"
           data-view="chat"
           ref={scrollBox}
+          onWheel={event => { if (event.deltaY < 0) scrollState.current.chat.follow = false; }}
+          onTouchMove={() => { scrollState.current.chat.follow = false; }}
           onScroll={() => {
             const el = scrollBox.current!;
             if (el.scrollTop === scrollState.current.chat.top) return;
             scrollState.current.chat = {
               top: el.scrollTop,
               follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 2,
-              anchor: null,
             };
           }}
         >
             <>
               <div className="message-list">
                 {messages.map((message) => (
-                  <article
-                    key={message.id}
-                    className={"message " + message.role}
-                  >
-                    <div className="message-content">
-                      <small>
-                        {message.role !== "user" && <span className="assistant-mark"><Icon name="wave" size={13} /></span>}
-                        {message.role === "user" ? "あなた" : "Companion"}
-                        <time>{time(message.at)}</time>
-                        {message.role === "assistant" && message.text && <CopyButton text={message.text} label="返答をコピー" className="message-copy" disabled={state?.busy === "answer" && message.id === messages.at(-1)?.id} />}
-                      </small>
-                      <div className="markdown">
-                        {message.text ? (
-                          <MarkdownText text={message.text} preserveLineBreaks={message.role === "user"} streaming={state?.busy === "answer" && message.id === messages.at(-1)?.id} />
-                        ) : (
-                          <p className="thinking">
-                            <span />
-                            <span />
-                            <span />
-                            {state?.busy === "answer" ? "回答中" : "停止"}
-                          </p>
-                        )}
-                      </div>
-                      {message.role === "user" && <ScreenAttachment message={message} load={loadMessageScreen} />}
-                    </div>
-                  </article>
+                  <MessageRow key={message.id} message={message} streaming={state?.busy === "answer" && message.id === lastMessage?.id} loadScreen={loadMessageScreen} />
                 ))}
               </div>
             </>
@@ -1091,6 +1048,8 @@ function App() {
             </div>
           )}
         <div className="translation-scroll pane-scroll" ref={subtitleScroll}
+          onWheel={event => { if (event.deltaY < 0) scrollState.current.subtitles.follow = false; }}
+          onTouchMove={() => { scrollState.current.subtitles.follow = false; }}
           onPointerDown={event => {
             if (event.button === 0 && (event.target as Element).closest(".subtitle-pair")) {
               selectingText.current = true;
@@ -1100,7 +1059,7 @@ function App() {
           onScroll={() => {
             const el = subtitleScroll.current!;
             if (el.scrollTop === scrollState.current.subtitles.top) return;
-            scrollState.current.subtitles = { top: el.scrollTop, follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 2, anchor: visibleCaptionAnchor(el) };
+            scrollState.current.subtitles = { top: el.scrollTop, follow: el.scrollHeight - el.scrollTop - el.clientHeight <= 2 };
             setSelectionAction(null);
           }}>
             <div className="subtitles">
@@ -1111,22 +1070,7 @@ function App() {
                 </div>
               )}
               {displayedCaptions.map((c) => (
-                <article className="subtitle-pair" key={c.id} data-caption-id={c.id}>
-                  <div lang="en">
-                    <p>
-                      <time className="caption-time">{time(c.at)}</time>
-                      {c.text}
-                    </p>
-                  </div>
-                  <div lang="ja">
-                    <p
-                      className={c.translation ? "" : "translation-pending"}
-                      title={c.translation ? undefined : "翻訳待ち"}
-                    >
-                      {c.translation || "—"}
-                    </p>
-                  </div>
-                </article>
+                <CaptionRow key={c.id} id={c.id} text={c.text} at={c.at} translation={c.translation} />
               ))}
             </div>
 
@@ -1171,6 +1115,92 @@ function CollapsedQuote({ children }: { children?: React.ReactNode }) {
     </details>
   );
 }
+
+const timeFormat = new Intl.DateTimeFormat("ja-JP", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Kolkata",
+});
+const time = (at: number) => timeFormat.format(at);
+
+const MessageRow = React.memo(function MessageRow({
+  message,
+  streaming,
+  loadScreen,
+}: {
+  message: Message;
+  streaming: boolean;
+  loadScreen: (id: string) => Promise<{ image: string }>;
+}) {
+  return (
+    <article className={"message " + message.role}>
+      <div className="message-content">
+        <small>
+          {message.role !== "user" && (
+            <span className="assistant-mark">
+              <Icon name="wave" size={13} />
+            </span>
+          )}
+          {message.role === "user" ? "あなた" : "Companion"}
+          <time>{time(message.at)}</time>
+          {message.role === "assistant" && message.text && (
+            <CopyButton
+              text={message.text}
+              label="返答をコピー"
+              className="message-copy"
+              disabled={streaming}
+            />
+          )}
+        </small>
+        <div className="markdown">
+          {message.text ? (
+            <MarkdownText
+              text={message.text}
+              preserveLineBreaks={message.role === "user"}
+              streaming={streaming}
+            />
+          ) : (
+            <p className="thinking">
+              <span />
+              <span />
+              <span />
+              {streaming ? "回答中" : "停止"}
+            </p>
+          )}
+        </div>
+        {message.role === "user" && (
+          <ScreenAttachment message={message} load={loadScreen} />
+        )}
+      </div>
+    </article>
+  );
+});
+
+const CaptionRow = React.memo(function CaptionRow({
+  id,
+  text,
+  at,
+  translation,
+}: Pick<AppState["captions"][number], "id" | "text" | "at" | "translation">) {
+  return (
+    <article className="subtitle-pair" data-caption-id={id}>
+      <div lang="en">
+        <p>
+          <time className="caption-time">{time(at)}</time>
+          {text}
+        </p>
+      </div>
+      <div lang="ja">
+        <p
+          className={translation ? "" : "translation-pending"}
+          title={translation ? undefined : "翻訳待ち"}
+        >
+          {translation || "—"}
+        </p>
+      </div>
+    </article>
+  );
+});
 
 const ScreenAttachment = React.memo(function ScreenAttachment({ message, load }: { message: Message; load: (id: string) => Promise<{ image: string }> }) {
   const screen = useMemo(() => {

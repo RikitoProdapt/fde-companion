@@ -1433,7 +1433,7 @@ select:focus-visible,
   color: var(--text-primary);
 }
 .translation-scroll {
-  overflow-anchor: none;
+  overflow-anchor: auto;
   padding: 0 14px 12px;
 }
 .width-presets {
