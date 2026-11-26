@@ -25,7 +25,7 @@ test("微小な差は除外し、表・コードの変化と判定不能な画�
   assert.equal(screenChanged("invalid", baseline), true);
 });
 
-test("同じ基準で既出画像を省き、内容の違う途中画面と明示した現在画面を残す", async () => {
+test("送信時は保存済みIDだけで既出を省き、途中画面と明示した現在画面を残す", async () => {
   const store = new Store(":memory:");
   try {
     const first = store.frame({ hash: "start", image: picture([[30, 35, 80, 35, [200, 0, 0]]]), scene: "board" });
@@ -36,11 +36,11 @@ test("同じ基準で既出画像を省き、内容の違う途中画面と明�
     assert.equal(store.db.prepare("SELECT count(*) AS n FROM frame_deliveries").get().n, 0);
     recordScreens(store, store.chatId, plan);
     store.meta("frame:" + store.chatId, current.id);
-    const cursor = store.frame({ hash: "cursor", image: picture([[30, 35, 80, 35, [200, 0, 0]], [180, 90, 80, 35, [0, 0, 200]], [120, 10, 3, 5, [0, 0, 0]]]), scene: "another-generated-scene-id" });
-    const repeated = await selectScreens(store, store.chatId, cursor);
+    const repeated = await selectScreens(store, store.chatId, current);
     assert.deepEqual(repeated.selected, []);
+    assert.equal(repeated.metrics.compared, 0);
     recordScreens(store, store.chatId, repeated);
-    assert.equal((await selectScreens(store, store.chatId, cursor, true)).selected[0].id, cursor.id);
+    assert.equal((await selectScreens(store, store.chatId, current, true)).selected[0].id, current.id);
     assert.equal(store.db.prepare("SELECT kind FROM frame_deliveries WHERE chat=? AND frame_id=?").get(store.chatId, current.id).kind, "sent");
   } finally { store.close(); }
 });
@@ -61,6 +61,26 @@ test("質問までに蓄積した重要画面をすべて残し、受領後は�
     store.meta("frame:" + store.chatId, current.id);
     assert.deepEqual((await selectScreens(store, store.chatId, current)).selected, []);
   } finally { store.close(); }
+});
+
+test("64枚の送信準備でもJPEGをデコードせず、採用済み画像を欠落なく取り出す", async () => {
+  const store = new Store(":memory:");
+  const originalDecode = jpeg.decode;
+  let decodedCount = 0;
+  jpeg.decode = (...args) => { decodedCount++; return originalDecode(...args); };
+  try {
+    const frames = Array.from({ length: 64 }, (_, index) => {
+      const frame = store.frame({ hash: String(index), image: "data:image/jpeg;base64," + Buffer.from(String(index)).toString("base64"), scene: String(index) });
+      store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run('{"reason":"stable-content"}', frame.id);
+      return frame;
+    });
+    const plan = await selectScreens(store, store.chatId, frames.at(-1));
+    assert.deepEqual(plan.selected.map(frame => frame.id), frames.map(frame => frame.id));
+    assert.equal(decodedCount, 0);
+    assert.equal(plan.metrics.compared, 0);
+    recordScreens(store, store.chatId, plan);
+    assert.equal((await selectScreens(store, store.chatId, frames.at(-1))).selected.length, 0);
+  } finally { jpeg.decode = originalDecode; store.close(); }
 });
 
 test("長時間表示の切り替え前を候補化し、一瞬の画面は候補にしない", () => {

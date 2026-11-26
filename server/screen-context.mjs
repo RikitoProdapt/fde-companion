@@ -27,21 +27,11 @@ export function screenChanged(before, after) {
 }
 export async function selectScreens(store, chatId, current, forceCurrent = false) {
   const started = performance.now();
-  const sent = store.db.prepare("SELECT f.* FROM frames f JOIN frame_deliveries d ON d.frame_id=f.id WHERE d.chat=? AND d.kind='sent' AND f.session=? AND f.image IS NOT NULL ORDER BY f.at DESC,f.rowid DESC LIMIT 1").get(chatId, store.id)
-    || store.db.prepare("SELECT * FROM frames WHERE id=? AND session=? AND image IS NOT NULL").get(store.meta("frame:" + chatId) || "", store.id);
   const candidates = store.db.prepare("SELECT f.* FROM frames f WHERE f.session=? AND f.image IS NOT NULL AND f.importance IS NOT NULL AND f.id<>? AND NOT EXISTS(SELECT 1 FROM frame_deliveries d WHERE d.chat=? AND d.frame_id=f.id) ORDER BY f.at,f.rowid").all(store.id, current?.id || "", chatId);
-  const selected = [], covered = [];
+  const selected = candidates.map(frame => ({ ...frame, role: "previous-important" })), covered = [];
   const metrics = { candidates: candidates.length + Number(!!current), compared: 0 };
-  for (const [frame, role] of [...candidates.map(frame => [frame, "previous-important"]), [current, forceCurrent ? "requested-current" : "current"]]) {
-    if (!frame?.image) continue;
-    const references = [selected.at(-1), sent].filter(Boolean);
-    const duplicate = role !== "requested-current" && references.some(reference => {
-      metrics.compared++;
-      return !screenChanged(reference.image, frame.image);
-    });
-    if (duplicate) covered.push(frame);
-    else selected.push({ ...frame, role });
-  }
+  const delivered = current && store.db.prepare("SELECT 1 FROM frame_deliveries WHERE chat=? AND frame_id=?").get(chatId, current.id);
+  if (current?.image && (forceCurrent || !delivered)) selected.push({ ...current, role: forceCurrent ? "requested-current" : "current" });
   metrics.elapsedMs = Math.round(performance.now() - started);
   return { selected, covered, metrics };
 }
