@@ -26,22 +26,24 @@ const ANALYSIS_SCHEMA = {
     },
   },
 };
-const TRANSLATION_SCHEMA = {
+const translationSchema = caption => ({
   type: "object", additionalProperties: false, required: ["translations"],
   properties: { translations: {
       type: "array",
+      minItems: 1,
+      maxItems: 1,
       items: {
         type: "object",
         additionalProperties: false,
         required: ["id", "translation"],
         properties: {
-          id: { type: "integer" },
-          translation: { type: "string" },
+          id: { type: "integer", enum: [caption.id] },
+          translation: { type: "string", maxLength: Math.max(256, caption.text.length * 3) },
         },
       },
     },
   },
-};
+});
 export async function createApp({
   root,
   dataDir = join(root, "data"),
@@ -214,12 +216,18 @@ export async function createApp({
         store.db.prepare("SELECT 1 FROM caption_translations WHERE caption_id=? AND source=?").get(row.id, row.text)) return;
     translationPending.set(row.id, { ...row, queuedAt: performance.now() });
   }
+  function restoreTranslations() {
+    const drafts = new Set(store.db.prepare("SELECT max(id) AS id FROM captions WHERE session=? AND source_key GLOB '[0-9]*:*' GROUP BY substr(source_key,1,instr(source_key,':')-1)").all(store.id).map(row => row.id));
+    const rows = store.db.prepare("SELECT c.id,c.text,c.updated FROM captions c LEFT JOIN caption_translations t ON t.caption_id=c.id WHERE c.session=? AND (t.source IS NULL OR t.source<>c.text) ORDER BY c.id").all(store.id);
+    for (const row of rows) if (!drafts.has(row.id) || Date.now() - row.updated >= 4000) queueTranslation(row);
+    translatePending();
+  }
   function translatePending() {
     if (translationJob || closing || !translationPending.size) return;
     translationJob = (async () => {
       while (!closing && translationPending.size) {
         const started = performance.now();
-        const pending = [...translationPending.values()];
+        const pending = [...translationPending.values()].sort((a, b) => b.id - a.id).slice(0, 1);
         for (const row of pending) translating.set(row.id, row.text);
         const captions = pending.map(({ id, text }) => ({ id, text }));
         const queueWaitMs = Math.round(started - Math.min(...pending.map(row => row.queuedAt)));
@@ -228,6 +236,7 @@ export async function createApp({
         const lectureId = store.id;
         const threadKey = "translation-thread:" + lectureId;
         const deliveryKey = "translation:" + lectureId;
+        if (translationError) { translationError = null; update(); }
         const threadId = store.meta(threadKey);
         const draftIds = new Set(store.db.prepare("SELECT max(id) AS id FROM captions WHERE session=? AND source_key GLOB '[0-9]*:*' GROUP BY substr(source_key,1,instr(source_key,':')-1)").all(lectureId).map(row => row.id));
         const delta = store.lectureDelta(deliveryKey).filter(c => !draftIds.has(c.id));
@@ -235,11 +244,11 @@ export async function createApp({
         // A new translation thread receives the lecture so far; resumed threads get corrections and additions.
         const context = (threadId ? delta : store.captions(100000)).filter(c => !targets.has(c.id) && !draftIds.has(c.id))
           .map(({ id, text }) => ({ id, text }));
-        translationPending.clear();
+        for (const row of pending) translationPending.delete(row.id);
         try {
           const result = await translator.ask(
             `講義原文の更新です。contextは文脈の更新、captionsは今回の翻訳対象です。captionsの全idだけをtranslationsに含めてください。\n${JSON.stringify({ context, captions })}`,
-            { outputSchema: TRANSLATION_SCHEMA, threadId, onThread: id => store.meta(threadKey, id), onTiming: record => { timing = record; } },
+            { outputSchema: translationSchema(captions[0]), threadId, onThread: id => store.meta(threadKey, id), onTiming: record => { timing = record; } },
           );
           receivedAt = performance.now();
           if (closing) return;
@@ -253,7 +262,11 @@ export async function createApp({
           if (epoch === generation) { translationError = null; published = true; }
         } catch (error) {
           if (closing) return;
-          if (epoch === generation) translationError = error.message;
+          if (epoch === generation) {
+            translationError = error.code === "TURN_TIMEOUT" ? "翻訳が3分以内に完了しなかったため中断しました。" : `翻訳: ${error.message}`;
+            for (const row of pending) if (!translationPending.has(row.id)) translationPending.set(row.id, row);
+          }
+          break;
         } finally {
           for (const row of pending) if (translating.get(row.id) === row.text) translating.delete(row.id);
           update();
@@ -614,6 +627,7 @@ export async function createApp({
   app.post("/api/reconnect", async (_req, res) => {
     try {
       await Promise.all([ai.start(), translator.start()]);
+      restoreTranslations();
       res.json({ ok: true });
     } catch (e) {
       res.status(503).json({ error: e.message });
@@ -988,7 +1002,7 @@ export async function createApp({
     ai,
     token,
     startAi: () =>
-      Promise.all([ai.start(), translator.start()]).catch((e) => {
+      Promise.all([ai.start(), translator.start()]).then(() => { restoreTranslations(); }).catch((e) => {
         update();
         return { error: e.message };
       }),

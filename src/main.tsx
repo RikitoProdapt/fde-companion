@@ -14,6 +14,7 @@ import { SlideGallery } from "./SlideGallery.tsx";
 import { EnglishStock } from "./EnglishStock.tsx";
 import { readUpdateResume, saveUpdateResume, clearUpdateResume, connectionError } from "./update-session.ts";
 import { QuestionTimings } from "./question-timing.ts";
+import { noticeKey, visibleNotice, retainDismissed } from "./notices.ts";
 
 const QUICK_QUESTIONS = [
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
@@ -667,6 +668,12 @@ function App() {
     finally { setChangingLecture(false); }
   }
   const screenError = active && ["unreadable", "ambiguous"].includes(state?.screenHealth?.status || "") ? state?.screenHealth?.message : null;
+  const [dismissedNotices, setDismissedNotices] = useState<Set<string>>(new Set());
+  const notices = [{ source: "local", text: error }, { source: "ai", text: state?.ai.error }, { source: "translation", text: state?.translationError }, { source: "translator", text: state?.translator.error }, { source: "screen", text: screenError }];
+  const notice = visibleNotice(notices, dismissedNotices);
+  useEffect(() => {
+    setDismissedNotices(previous => retainDismissed(notices, previous));
+  }, [error, state?.ai.error, state?.translationError, state?.translator.error, screenError]);
   reconnect.current = async () => {
     if (reconnecting.current || !pageActive.current) return;
     reconnecting.current = true;
@@ -904,13 +911,13 @@ function App() {
             </>
 
         </main>
-        {(error || state?.ai.error || state?.translationError || state?.translator.error || screenError) && (
+        {notice && (
           <div className="error error-notice" role="alert">
             <Icon name="warning" size={14} />
-            <span>{error || state?.ai.error || state?.translationError || state?.translator.error || screenError}</span>
+            <span>{notice.text}</span>
             <button
               className="icon-button"
-              onClick={() => setError("")}
+              onClick={() => { setDismissedNotices(previous => new Set([...previous, noticeKey(notice)])); if (notice.source === "local") setError(""); }}
               aria-label="通知を閉じる"
             >
               <Icon name="close" size={14} />

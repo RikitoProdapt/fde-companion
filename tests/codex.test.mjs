@@ -68,6 +68,25 @@ test("通常の質問用接続の動作は維持する", async () => {
   assert.deepEqual(client.threadConfigs, [{}]);
 });
 
+test("手動停止と応答期限超過を異なる理由で通知する", async () => {
+  for (const timeout of [false, true]) {
+    const client = new FakeTransport({ reuseThread: true });
+    let started;
+    const ready = new Promise(resolve => { started = resolve; });
+    const rpc = client.rpc.bind(client);
+    client.rpc = async (method, params, ...rest) => {
+      if (method === "turn/start") { started(); return { turn: { id: "waiting" } }; }
+      return rpc(method, params, ...rest);
+    };
+    const response = client.ask("question", { threadId: "lecture-a" });
+    await ready;
+    await new Promise(resolve => setImmediate(resolve));
+    if (timeout) client.cancel(Object.assign(new Error("AIの応答が3分以内に完了しなかったため中断しました。"), { code: "TURN_TIMEOUT" }));
+    else client.cancel();
+    await assert.rejects(response, error => timeout ? error.code === "TURN_TIMEOUT" && error.message.includes("3分") : error.message === "回答を停止しました。");
+  }
+});
+
 test("質問用の広い圧縮閾値を既存スレッドの再開にも適用する", async () => {
   const client = new FakeTransport({ reuseThread: true, autoCompactTokenLimit: 400000 });
   await client.ask("continued", { threadId: "question-thread" });

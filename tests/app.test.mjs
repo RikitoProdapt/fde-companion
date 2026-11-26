@@ -9,6 +9,47 @@ import { WebSocket } from "ws";
 import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
 
+test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新から1件ずつ復旧する", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "fde-translation-recovery-"));
+  const calls = [];
+  let fail = true;
+  const ai = { status: {}, start: async () => {}, close() {} };
+  const translator = { ...ai, async ask(prompt, options) {
+    const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+    calls.push({ payload, options });
+    if (fail) { fail = false; throw new Error("simulated failure"); }
+    options.onThread?.(options.threadId);
+    return JSON.stringify({ translations: payload.captions.map(c => ({ id: c.id, translation: "訳:" + c.text })) });
+  } };
+  const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44319, ai, translator, speech: { close() {} } });
+  app.http.listen(44319, "127.0.0.1");
+  await once(app.http, "listening");
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  const wait = async check => {
+    const deadline = Date.now() + 2000;
+    while (!check()) { if (Date.now() > deadline) throw Error("Timed out"); await new Promise(resolve => setTimeout(resolve, 10)); }
+  };
+  for (let i = 0; i < 3; i++) app.store.caption({ key: "mic:recovery:" + i, text: "Caption " + i });
+  app.store.meta("translation-thread:" + app.store.id, "existing-thread");
+  const ids = app.store.captions().map(c => c.id);
+  await app.startAi();
+  const log = join(dir, "translation-timing.jsonl");
+  await wait(() => existsSync(log) && readFileSync(log, "utf8").includes('"published":false'));
+  assert.equal(app.store.translatedCaptions().filter(c => c.translation).length, 0);
+  await app.startAi();
+  await wait(() => app.store.translatedCaptions().every(c => c.translation));
+  assert.deepEqual(calls.map(c => c.payload.captions.map(row => row.id)), [[ids[2]], [ids[2]], [ids[1]], [ids[0]]]);
+  assert.ok(calls.every(c => c.options.threadId === "existing-thread"));
+  for (const call of calls) {
+    const schema = call.options.outputSchema.properties.translations;
+    assert.equal(schema.minItems, 1);
+    assert.equal(schema.maxItems, 1);
+    assert.deepEqual(schema.items.properties.id.enum, [call.payload.captions[0].id]);
+    assert.ok(schema.items.properties.translation.maxLength >= 256);
+  }
+  assert.equal(app.state().translationError, null);
+});
+
 test("次の発言がなくても更新の止まった末尾を翻訳し、後の修正も同じIDで訳し直す", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "fde-tail-test-"));
   const calls = [];

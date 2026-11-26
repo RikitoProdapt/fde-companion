@@ -264,7 +264,7 @@ export class Codex extends EventEmitter {
     try {
       const result = await new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
-          this.cancel();
+          this.cancel(Object.assign(new Error("AIの応答が3分以内に完了しなかったため中断しました。"), { code: "TURN_TIMEOUT" }));
         }, 180000);
         const job = this.active = {
           threadId: thread.id,
@@ -324,7 +324,7 @@ export class Codex extends EventEmitter {
         );
     }
   }
-  cancel() {
+  cancel(error = new Error("回答を停止しました。")) {
     const job = this.active;
     if (!job) return;
     this.cancelledTurnId = job.turnId;
@@ -338,7 +338,7 @@ export class Codex extends EventEmitter {
       ).catch(() => { this.close(); });
     // Restart transport if turn/start is still pending so a late turn cannot run untracked.
     else this.close();
-    job.reject(new Error("回答を停止しました。"));
+    job.reject(error);
   }
   fail(error) {
     this.loadedThreadId = null;
