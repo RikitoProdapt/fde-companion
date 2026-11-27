@@ -90,6 +90,14 @@ async function forwardCaptions(message, sender) {
   }
 }
 
+async function readerRequest(operation, milliseconds = 3000) {
+  let timer;
+  try {
+    return await Promise.race([operation, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Reader request timed out")), milliseconds);
+    })]);
+  } finally { clearTimeout(timer); }
+}
 async function applyConfig() {
   const tabs = await chrome.tabs.query({ url: TEAM_URLS });
   for (const tab of tabs) {
@@ -99,19 +107,26 @@ async function applyConfig() {
     };
     if (installing.has(tab.id)) continue;
     installing.add(tab.id);
+    let stage = "version";
     try {
-      const version = await chrome.tabs.sendMessage(tab.id, { type: "reader-version-v2" }).catch(() => null);
+      const version = await readerRequest(chrome.tabs.sendMessage(tab.id, { type: "reader-version-v2" }, { frameId: 0 }), 1000).catch(() => null);
       message.enabled = config.enabled && config.selectedTab === tab.id;
       const readingScreen = (config.screenEnabled ?? config.enabled) && config.selectedTab === tab.id;
       if ((message.enabled || readingScreen) && version !== chrome.runtime.getManifest().version) {
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id, allFrames: true },
-          files: ["reader.js", "captions.js", "screen.js"],
-        });
+        stage = "inject";
+        const files = ["reader.js", "captions.js", "screen.js"];
+        const main = chrome.scripting.executeScript({ injectImmediately: true, target: { tabId: tab.id, frameIds: [0] }, files });
+        chrome.scripting.executeScript({ injectImmediately: true, target: { tabId: tab.id, allFrames: true }, files }).catch(() => {});
+        await readerRequest(main);
+
       }
-      await chrome.tabs.sendMessage(tab.id, message);
+      stage = "configure";
+      await readerRequest(chrome.tabs.sendMessage(tab.id, message, { frameId: 0 }));
+      chrome.tabs.sendMessage(tab.id, message).catch(() => {});
       if (message.enabled || readingScreen) {
-        const frames = await chrome.scripting.executeScript({
+        stage = "video-metadata";
+        const frames = await readerRequest(chrome.scripting.executeScript({
+          injectImmediately: true,
           target: { tabId: tab.id, allFrames: true }, world: "MAIN",
           func: () => [...document.querySelectorAll("video")].map((video) => {
             const ancestors = [];
@@ -122,10 +137,11 @@ async function applyConfig() {
             }
             return { tag: "VIDEO_METADATA", width: video.videoWidth, height: video.videoHeight, readyState: video.readyState, paused: video.paused, ancestors };
           }),
-        });
+        }));
         screenCandidates.set(tab.id, frames.flatMap((frame) => frame.result || []));
       }
-    } catch {
+    } catch (error) {
+      if (socket?.readyState === WebSocket.OPEN && config.enabled && tab.id === config.selectedTab) socket.send(JSON.stringify({ type: "reader-health", tabId: tab.id, method: "not-found", nodes: 0, version: chrome.runtime.getManifest().version, candidates: [{ tag: "READER_ERROR", stage, error: String(error.message) }] }));
       /* Reader health reports whether injection succeeded. */
     } finally {
       installing.delete(tab.id);

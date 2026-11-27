@@ -1,0 +1,26 @@
+Tool: built-in image_gen
+Reference: Japanese architecture diagram generated from the current README.
+
+Edit the previous architecture diagram. Preserve the layout, icons, colors, accurate data flow, clear arrows and polished infographic style. Replace ALL Japanese labels with natural English and make line wrapping tidy. There must be NO Japanese text anywhere. Keep the app name exactly "FDE Traning Companion" (intentional existing spelling).
+
+Use these exact English labels:
+Main title: "FDE Traning Companion"
+Subtitle: "System Architecture"
+Local boundary: "On this PC"
+Left source cards: "Teams Captions", "Teams Screen Share", "PC Microphone"
+Source arrow labels respectively: "Read caption text", "Capture changed slides", "Local transcription"
+Center card heading: "Companion"
+Center database text: "Store transcripts, images & history"
+Center browser text: "Chat & live translation"
+Center technology footer: "React / Node.js / SQLite"
+Center-to-gateway two-way arrow label: "Questions & lecture context / Answers & translations"
+Gateway heading: "Codex CLI"
+Gateway body: "ChatGPT subscription sign-in"
+Cloud boundary: "OpenAI"
+Top AI card: "Q&A & Explanations", model "GPT-6.1 Sol"
+Bottom AI card: "Translation", model "GPT-6 Luna"
+Question-cloud connection label: "Transcript + images + question"
+Translation-cloud connection label: "Transcript only"
+Bottom notes: "Teams: read-only" and "Local storage, speech recognition & image selection / Cloud AI"
+
+Keep the PC boundary around inputs, Companion and Codex CLI. All source arrows point toward Companion only; no arrows go back to Teams. Q&A and translation use two separate AI paths. Do not introduce summaries, OCR or API billing. Make the English label lengths fit their cards; increase card widths or slightly adjust spacing as necessary. Prefer generous readable typography over cramming text. Same landscape 16:9 composition, light background, blue local boundary, teal gateway, violet cloud. No additional content.

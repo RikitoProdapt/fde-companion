@@ -10,7 +10,10 @@
   let enabled = false,
     scheduled = null,
     poll = null,
-    lastHealth = "";
+    lastHealth = "",
+    rediscover = false,
+    watchedRoots = [],
+    discoveryRoots = [];
   const send = (message) => {
     try {
       chrome.runtime.sendMessage(message).catch(() => {});
@@ -26,8 +29,19 @@
   function scan(force = false) {
     scheduled = null;
     if (!enabled || !globalThis.FDECaptionReader) return;
-    const { entries, health } = FDECaptionReader.collect(document),
+    const { entries, health, watchRoots = [document.documentElement], discoveryRoots: nextDiscoveryRoots = [document.documentElement] } = FDECaptionReader.collect(document, rediscover),
       signature = JSON.stringify(health);
+    rediscover = false;
+    if (nextDiscoveryRoots.length !== discoveryRoots.length || nextDiscoveryRoots.some((root, index) => root !== discoveryRoots[index])) {
+      discoveryObserver.disconnect();
+      discoveryRoots = nextDiscoveryRoots;
+      for (const root of discoveryRoots) discoveryObserver.observe(root, { subtree: true, childList: true });
+    }
+    if (watchRoots.length !== watchedRoots.length || watchRoots.some((root, index) => root !== watchedRoots[index])) {
+      observer.disconnect();
+      watchedRoots = watchRoots;
+      for (const root of watchedRoots) observer.observe(root, { subtree: true, childList: true, characterData: true });
+    }
     if (force || signature !== lastHealth) {
       send({ type: "reader-health", ...health });
       lastHealth = signature;
@@ -57,11 +71,19 @@
     if (enabled && scheduled === null)
       scheduled = setTimeout(() => scan(), 350);
   });
+  const discoveryObserver = new MutationObserver(records => {
+    if (!enabled || !FDECaptionReader.shouldDiscover?.(document, records)) return;
+    rediscover = true;
+    if (scheduled === null) scheduled = setTimeout(() => scan(), 350);
+  });
   function configure(value) {
     const changed = enabled !== value;
     enabled = value;
     if (!enabled) {
       observer.disconnect();
+      discoveryObserver.disconnect();
+      watchedRoots = [];
+      discoveryRoots = [];
       clearTimeout(scheduled);
       clearInterval(poll);
       scheduled = null;
@@ -69,17 +91,14 @@
       return;
     }
     if (changed) {
-      observer.observe(document.documentElement, {
-        subtree: true,
-        childList: true,
-        characterData: true,
-      });
+      rediscover = true;
+      discoveryObserver.observe(document.documentElement, { subtree: true, childList: true });
       poll = setInterval(() => scan(), 2500);
     }
     scan(true);
   }
   const onMessage = (message, _sender, respond) => {
-    if (message.type === "reader-version-v2") respond("1.5.0");
+    if (message.type === "reader-version-v2") respond("1.5.2");
     if (message.type === "config") configure(!!message.enabled);
   };
   chrome.runtime.onMessage.addListener(onMessage);

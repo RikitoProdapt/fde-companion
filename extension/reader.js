@@ -41,16 +41,24 @@
       (node) => !set.some((other) => other !== node && node.contains(other)),
     );
   }
-  function collect(document) {
-    const roots = rootsOf(document);
+  const scopesByDocument = new WeakMap();
+  const scopeSelector = '[data-tid="closed-caption-renderer-wrapper"],[data-tid="closed-caption-renderer"],[data-tid="closed-captions-renderer"],[data-tid="closed-caption-container"],[data-tid="transcript-list"],[role="log"],[role="region"],section[aria-label]';
+  const discoverySelector = exact + ',[data-tid*="caption" i],[data-tid*="transcript" i],[class*="caption" i],[class*="transcript" i],[aria-label*="caption" i],[aria-label*="transcript" i],[aria-label*="字幕"],[aria-label*="文字起こし"],h1,h2,h3,[role="heading"]';
+  function find(root, selector) {
+    return [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)];
+  }
+  function collect(document, rediscover = false) {
+    const previous = scopesByDocument.get(document);
+    const cached = !rediscover && previous?.scopes.length && previous.scopes.every(root => root.isConnected) ? previous : null;
+    const roots = cached ? cached.scopes : rootsOf(document);
     let nodes = leaf(
-        roots.flatMap((root) => [...root.querySelectorAll(exact)]),
+        roots.flatMap((root) => find(root, exact)),
       ),
       method = "exact";
     if (!nodes.length) {
       nodes = leaf(
         roots.flatMap((root) =>
-          [...root.querySelectorAll("[data-tid]")].filter((node) =>
+          find(root, "[data-tid]").filter((node) =>
             /(?:closed.?captions?|caption|transcript).*(?:text|content|utterance|message-body)/i.test(
               node.getAttribute("data-tid") || "",
             ),
@@ -62,7 +70,7 @@
     if (!nodes.length) {
       const scopes = roots.flatMap((root) =>
         [
-          ...root.querySelectorAll(
+          ...find(root,
             '[role="region"][aria-label],section[aria-label],[role="complementary"][aria-label],[data-tid="closed-caption-renderer"],[data-tid="closed-captions-renderer"],[data-tid="closed-caption-container"]',
           ),
         ].filter((node) =>
@@ -74,7 +82,7 @@
         ),
       );
       for (const root of roots)
-        for (const heading of root.querySelectorAll(
+        for (const heading of find(root,
           'h1,h2,h3,[role="heading"]',
         )) {
           if (!label.test(text(heading))) continue;
@@ -112,6 +120,7 @@
       );
       method = "caption-panel";
     }
+    const nativeNodes = [...document.querySelectorAll('[data-tid="closed-caption-text"]')];
     const entries = nodes
       .map((node) => {
         const row = node.closest(
@@ -125,7 +134,7 @@
             ?.textContent?.trim() || "";
         return {
           node,
-          nativeIndex: [...document.querySelectorAll('[data-tid="closed-caption-text"]')].indexOf(node),
+          nativeIndex: nativeNodes.indexOf(node),
           text: text(node).replace(
             /^(?:Live Captions|ライブ字幕|文字起こし)\s*/i,
             "",
@@ -134,13 +143,17 @@
         };
       })
       .filter((entry) => entry.text.length > 0 && !label.test(entry.text));
-    return {
+    const scopes = cached?.scopes || [...new Set(nodes.map(node => node.closest(scopeSelector) || node.parentElement || node.getRootNode()))];
+    const discoveryRoots = cached?.discoveryRoots || roots;
+    const result = {
       entries,
+      discoveryRoots,
+      watchRoots: scopes,
       health: {
         method: entries.length ? method : "not-found",
         nodes: entries.length,
         roots: roots.length,
-        candidates: roots
+        candidates: cached?.candidates || roots
           .flatMap((root) =>
             [...root.querySelectorAll("[data-tid],[aria-label],[class]")]
               .filter((node) =>
@@ -169,6 +182,16 @@
           .slice(0, 80),
       },
     };
+    scopesByDocument.set(document, { scopes, discoveryRoots, candidates: result.health.candidates });
+    return result;
   }
-  globalThis.FDECaptionReader = { collect };
+  function shouldDiscover(document, records) {
+    const scopes = scopesByDocument.get(document)?.scopes || [];
+    return records.some(record => {
+      if (scopes.some(root => root.contains(record.target))) return false;
+      if ([...record.removedNodes].some(node => scopes.some(root => node === root || node.contains?.(root)))) return true;
+      return [...record.addedNodes].some(node => node.nodeType === 1 && (node.shadowRoot || node.matches(discoverySelector) || node.querySelector(discoverySelector)));
+    });
+  }
+  globalThis.FDECaptionReader = { collect, shouldDiscover };
 })();

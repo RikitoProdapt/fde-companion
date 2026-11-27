@@ -2005,3 +2005,6 @@ select:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+.translated-slide { display: grid; gap: 6px; }
+.translated-slide-download { justify-self: end; font-size: 12px; color: var(--text-primary); }

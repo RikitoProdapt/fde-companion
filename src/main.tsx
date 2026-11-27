@@ -10,13 +10,15 @@ import remarkBreaks from "remark-breaks";
 import { normalizeMarkdown } from "./markdown.ts";
 import "./style.css";
 import { openMicrophone } from "./microphone.ts";
+import { TranslatedSlide, type SlideTranslation } from "./TranslatedSlide.tsx";
 import { SlideGallery } from "./SlideGallery.tsx";
 import { EnglishStock } from "./EnglishStock.tsx";
 import { readUpdateResume, saveUpdateResume, clearUpdateResume, connectionError } from "./update-session.ts";
 import { QuestionTimings } from "./question-timing.ts";
 import { noticeKey, visibleNotice, retainDismissed } from "./notices.ts";
 
-const QUICK_QUESTIONS = [
+const QUICK_QUESTIONS: { label: string; text: string; operation?: "slide-translation" }[] = [
+  { label: "スライドを日本語化", text: "今のスライドを、デザインを保った日本語版画像にして。", operation: "slide-translation" },
   { label: "セクションを整理", text: "このセクションを最初から整理して教えて" },
   { label: "今の話題", text: "今何の話してる？" },
   { label: "今の話題を解説", text: "今扱っている話題を、講義での説明・具体例・図のつながりが分かるように解説して。講義にない例やたとえ話は追加しないで。" },
@@ -491,9 +493,9 @@ function App() {
     event.preventDefault();
     await sendQuestion(input, true);
   }
-  async function sendQuestion(value: string, clearDraft = false, selectedQuote?: string) {
+  async function sendQuestion(value: string, clearDraft = false, selectedQuote?: string, operation?: "slide-translation") {
     const question = value.trim();
-    const quote = selectedQuote ?? questionQuote;
+    const quote = operation ? "" : selectedQuote ?? questionQuote;
     const text = quote ? quote.split("\n").map(line => "> " + line).join("\n") + "\n\n" + question : question;
     if (!question || sending || !state || !online) return;
     if (text.length > 6000) { setError("引用と質問を合わせて6000文字以内にしてください。"); return; }
@@ -503,9 +505,9 @@ function App() {
     setError("");
     scrollState.current.chat.follow = true;
     try {
-      await api("chat", { text, requestId, captureScreen: (screenWithQuestion || ctrlScreenHeld.current) && state.capture });
+      await api("chat", { text, requestId, operation, captureScreen: (operation === "slide-translation" || screenWithQuestion || ctrlScreenHeld.current) && state.capture });
       questionTimings.current.ack(requestId);
-      if (selectedQuote === undefined) setQuestionQuote(current => current === quote ? "" : current);
+      if (!operation && selectedQuote === undefined) setQuestionQuote(current => current === quote ? "" : current);
       if (clearDraft) setInput((draft) => draft.trim() === question ? "" : draft);
       textarea.current?.focus();
     } catch (e) {
@@ -893,8 +895,8 @@ function App() {
                 type="button"
                 title={question.text}
                 aria-label={question.text}
-                disabled={sending || !state || !online || state.busy === "answer"}
-                onClick={() => sendQuestion(question.text)}
+                disabled={sending || !state || !online || state.busy === "answer" || (!!question.operation && (!state.capture || !state.extension || state.selectedTab == null))}
+                onClick={() => sendQuestion(question.text, false, undefined, question.operation)}
               >
                 {question.label}
               </button>
@@ -1132,6 +1134,9 @@ const MessageRow = React.memo(function MessageRow({
   streaming: boolean;
   loadScreen: (id: string) => Promise<{ image: string }>;
 }) {
+  const translation = useMemo(() => {
+    try { return JSON.parse(message.context || "null")?.translatedSlide as SlideTranslation | undefined; } catch { return undefined; }
+  }, [message.context]);
   return (
     <article className={"message " + message.role}>
       <div className="message-content">
@@ -1143,7 +1148,7 @@ const MessageRow = React.memo(function MessageRow({
           )}
           {message.role === "user" ? "あなた" : "Companion"}
           <time>{time(message.at)}</time>
-          {message.role === "assistant" && message.text && (
+          {message.role === "assistant" && message.text && !translation && (
             <CopyButton
               text={message.text}
               label="返答をコピー"
@@ -1153,7 +1158,7 @@ const MessageRow = React.memo(function MessageRow({
           )}
         </small>
         <div className="markdown">
-          {message.text ? (
+          {translation ? <TranslatedSlide id={message.id} translation={translation} load={loadScreen} /> : message.text ? (
             <MarkdownText
               text={message.text}
               preserveLineBreaks={message.role === "user"}

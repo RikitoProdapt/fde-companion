@@ -53,6 +53,7 @@ test('読み取り処理を再登録しても同じDOM字幕のIDを保持する
 test('マイク入力中も共有画面を読み取り、Teams字幕は無効のままにする', async () => {
   const scripts = [], messages = [], listener = { addListener() {} };
   const context = createContext({
+    setTimeout, clearTimeout,
     chrome: {
       runtime: { onMessage: listener, getManifest: () => ({ version: '1.5.0' }) },
       tabs: { query: async () => [{ id: 12 }], sendMessage: async (_tab, message) => { if (message.type === 'reader-version-v2') return '1.3.2'; messages.push(message); }, onUpdated: listener, onRemoved: listener },
@@ -67,4 +68,47 @@ test('マイク入力中も共有画面を読み取り、Teams字幕は無効の
   await runInContext('applyConfig()', context);
   assert.ok(scripts.some(call => call.files?.includes('screen.js')));
   assert.equal(messages[0].enabled, false);
+});
+
+
+test('字幕領域だけを監視し、無関係な変更を無視してパネル交換時に再探索する', async () => {
+  const source = readFileSync(new URL('../extension/captions.js', import.meta.url), 'utf8');
+  const observers = [], timers = new Map(), calls = [], listeners = new Set();
+  const root = {}, replacement = {}, documentRoot = {};
+  let current = root, changed = false;
+  const context = createContext({
+    crypto: { randomUUID }, WeakMap, Set,
+    document: { documentElement: documentRoot },
+    FDECaptionReader: {
+      collect: (_document, discover) => { calls.push(discover); return { entries: [], health: {}, watchRoots: [current], discoveryRoots: [documentRoot] }; },
+      shouldDiscover: () => changed,
+    },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; this.targets = []; observers.push(this); }
+      observe(target, options) { this.targets.push({ target, options }); }
+      disconnect() { this.targets = []; }
+    },
+    setTimeout: callback => { const id = timers.size + 1; timers.set(id, callback); return id; },
+    clearTimeout: id => timers.delete(id), setInterval: () => 1, clearInterval() {},
+    chrome: { runtime: {
+      sendMessage: async () => ({ enabled: true }),
+      onMessage: { addListener: listener => listeners.add(listener), removeListener: listener => listeners.delete(listener) },
+    } },
+  });
+  runInContext(source, context); await Promise.resolve();
+  assert.equal(observers[0].targets[0].target, root);
+  assert.equal(observers[0].targets[0].options.characterData, true);
+  assert.equal(observers[1].targets[0].target, documentRoot);
+  assert.equal(observers[1].targets[0].options.characterData, undefined);
+  observers[1].callback([]);
+  assert.equal(timers.size, 0);
+  current = replacement; changed = true; observers[1].callback([]);
+  assert.equal(timers.size, 1);
+  const callback = [...timers.values()][0]; timers.clear(); callback();
+  assert.equal(calls.at(-1), true);
+  assert.equal(observers[0].targets.length, 1);
+  assert.equal(observers[0].targets[0].target, replacement);
+  for (const listener of listeners) listener({ type: 'config', enabled: false });
+  assert.equal(observers[0].targets.length, 0);
+  assert.equal(observers[1].targets.length, 0);
 });

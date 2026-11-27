@@ -9,8 +9,9 @@ import { join } from "node:path";
 import { Store, lectureDate } from "./store.mjs";
 import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
-import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS } from "./prompts.mjs";
+import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS, SLIDE_TRANSLATION_INSTRUCTION } from "./prompts.mjs";
 import { screenChanged, selectScreens, recordScreens } from "./screen-context.mjs";
+import { SLIDE_TRANSLATION_SCHEMA, parseSlideTranslation } from "./slide-translation.mjs";
 import { exportEnglishStock } from "./english-stock.mjs";
 
 const HELP =
@@ -460,7 +461,7 @@ export async function createApp({
     res.json(frame);
   });
   app.get("/api/messages/:id/screen", (req, res) => {
-    const message = store.db.prepare("SELECT session,context FROM messages WHERE id=? AND role='user'").get(req.params.id);
+    const message = store.db.prepare("SELECT session,context FROM messages WHERE id=?").get(req.params.id);
     let frameId;
     try { frameId = JSON.parse(message?.context || "null")?.screen?.frameId; } catch { /* Legacy messages may have no attachment metadata. */ }
     const frame = typeof frameId === "string" ? store.db.prepare("SELECT image,at FROM frames WHERE id=? AND session=? AND image IS NOT NULL").get(frameId, message.session) : null;
@@ -665,7 +666,9 @@ export async function createApp({
     const requestId = req.body.requestId ?? randomUUID();
     if (typeof requestId !== "string" || !requestIdPattern.test(requestId)) return res.status(400).json({ error: "質問IDが不正です。" });
     const questionTiming = { requestId, receivedAt: new Date().toISOString(), captureMs: 0 };
-    const captureScreen = req.body.captureScreen === true;
+    if (req.body.operation !== undefined && req.body.operation !== "slide-translation") return res.status(400).json({ error: "操作が不正です。" });
+    const translateSlide = req.body.operation === "slide-translation";
+    const captureScreen = translateSlide || req.body.captureScreen === true;
     if (captureScreen && (!capture || selectedTab == null || !extensions.size)) return res.status(409).json({ error: "開始して、画面を取得するTeamsタブを選択してください。" });
     const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
     if (!text || text.length > 6000)
@@ -741,13 +744,14 @@ export async function createApp({
           store.updateMessageContext(assistant.id, evidence);
         }
         const result = await lectureTurn(
-          { type: "question", text },
+          translateSlide ? { type: "slide-translation", text, instruction: SLIDE_TRANSLATION_INSTRUCTION } : { type: "question", text },
           {
             chatId,
             userId: user.id,
             signal: abort.signal,
             currentFrame,
             questionTiming,
+            ...(translateSlide ? { outputSchema: SLIDE_TRANSLATION_SCHEMA } : {}),
             onDelta: (delta) => {
               if (
                 epoch !== generation ||
@@ -755,6 +759,7 @@ export async function createApp({
                 abort.signal.aborted
               )
                 return;
+              if (translateSlide) return;
               answer += delta;
               if (delta && questionTiming.firstPublishedMs === undefined) questionTiming.firstPublishedMs = Math.round(performance.now() - requestStarted);
               store.updateMessage(assistant.id, answer);
@@ -763,9 +768,16 @@ export async function createApp({
           },
         );
         if (epoch === generation && chatEpoch === chatGeneration) {
+          let response = result;
+          if (translateSlide) {
+            const translation = parseSlideTranslation(result);
+            assistant.context = store.updateMessageContext(assistant.id, { ...evidence, screen: { status: "translated", frameId: capturedFrame.id }, translatedSlide: translation });
+            notify("message-context", { id: assistant.id, context: assistant.context });
+            response = "日本語版スライド";
+          }
           screenStatus("sent");
-          store.updateMessage(assistant.id, result);
-          notify("complete", { id: assistant.id, text: result, requestId });
+          store.updateMessage(assistant.id, response);
+          notify("complete", { id: assistant.id, text: response, requestId });
           questionTiming.status = "completed";
         }
       } catch (e) {
