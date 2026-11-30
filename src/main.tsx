@@ -16,6 +16,7 @@ import { EnglishStock } from "./EnglishStock.tsx";
 import { readUpdateResume, saveUpdateResume, clearUpdateResume, connectionError } from "./update-session.ts";
 import { QuestionTimings } from "./question-timing.ts";
 import { noticeKey, visibleNotice, retainDismissed } from "./notices.ts";
+import { DraftTranslations, chromeTranslatorAPI } from "./draft-translation.ts";
 
 const QUICK_QUESTIONS: { label: string; text: string; operation?: "slide-translation" }[] = [
   { label: "スライドを日本語化", text: "今のスライドを、デザインを保った日本語版画像にして。", operation: "slide-translation" },
@@ -56,6 +57,7 @@ type AppState = {
     speaker: string;
     at: number;
     translation: string | null;
+    provisional?: boolean;
   }[];
   pendingWords: number;
   chatId: string;
@@ -167,8 +169,23 @@ function App() {
   }, []);
   const [selectionAction, setSelectionAction] = useState<{ text: string; x: number; y: number; lectureId: string } | null>(null);
   const [frozenCaptions, setFrozenCaptions] = useState<AppState["captions"] | null>(null);
+  const [draftVersion, setDraftVersion] = useState(0);
+  const draftTranslator = useRef<DraftTranslations | null>(null);
+  useEffect(() => {
+    const drafts = new DraftTranslations(chromeTranslatorAPI(), () => setDraftVersion(version => version + 1));
+    draftTranslator.current = drafts;
+    setDraftVersion(version => version + 1);
+    return () => { drafts.dispose(); draftTranslator.current = null; };
+  }, []);
+  useEffect(() => {
+    draftTranslator.current?.update(state?.sessionId || "", state?.captions || []);
+  }, [state?.sessionId, state?.captions]);
+  const captionsWithDrafts = useMemo(() => (state?.captions || []).map(caption => {
+    const draft = !caption.translation && draftTranslator.current?.get(caption.id, caption.text);
+    return draft ? { ...caption, translation: draft, provisional: true } : caption;
+  }), [state?.captions, draftVersion]);
   const liveCaptions = useRef<AppState["captions"]>([]);
-  liveCaptions.current = state?.captions || [];
+  liveCaptions.current = captionsWithDrafts;
   const lectureId = useRef("");
   lectureId.current = state?.sessionId || "";
   const displayedCaptions = frozenCaptions || liveCaptions.current;
@@ -380,7 +397,7 @@ function App() {
     }, () => document.visibilityState === "visible");
   }, [messages, api]);
   useEffect(() => () => questionTimings.current.jobs.clear(), []);
-  const subtitleContent = useMemo(() => JSON.stringify(displayedCaptions.map(caption => [caption.id, caption.text, caption.translation])), [displayedCaptions]);
+  const subtitleContent = useMemo(() => JSON.stringify(displayedCaptions.map(caption => [caption.id, caption.text, caption.translation, caption.provisional])), [displayedCaptions]);
   useEffect(() => {
     selectingText.current = false;
     setFrozenCaptions(null); setSelectionAction(null); setSavedSelection("");
@@ -1046,7 +1063,10 @@ function App() {
           {!!displayedCaptions.length && (
             <div className="subtitle-labels">
               <span><Icon name="captions" size={14} />原文</span>
-              <span><Icon name="translate" size={14} />日本語訳</span>
+              <span><Icon name="translate" size={14} />日本語訳
+                {draftTranslator.current?.status === "loading" && <small className="draft-translation-status">仮訳を準備中</small>}
+                {["idle", "activation", "error"].includes(draftTranslator.current?.status || "") && <button className="draft-translation-setup" title="Chromeの英日モデルを読み込み、本翻訳までの仮訳を表示" onClick={() => void draftTranslator.current?.prepare()}>{draftTranslator.current?.status === "error" ? "仮訳を再試行" : "仮訳を有効化"}</button>}
+              </span>
             </div>
           )}
         <div className="translation-scroll pane-scroll" ref={subtitleScroll}
@@ -1072,7 +1092,7 @@ function App() {
                 </div>
               )}
               {displayedCaptions.map((c) => (
-                <CaptionRow key={c.id} id={c.id} text={c.text} at={c.at} translation={c.translation} />
+                <CaptionRow key={c.id} id={c.id} text={c.text} at={c.at} translation={c.translation} provisional={c.provisional} />
               ))}
             </div>
 
@@ -1186,7 +1206,8 @@ const CaptionRow = React.memo(function CaptionRow({
   text,
   at,
   translation,
-}: Pick<AppState["captions"][number], "id" | "text" | "at" | "translation">) {
+  provisional,
+}: Pick<AppState["captions"][number], "id" | "text" | "at" | "translation" | "provisional">) {
   return (
     <article className="subtitle-pair" data-caption-id={id}>
       <div lang="en">
@@ -1197,9 +1218,10 @@ const CaptionRow = React.memo(function CaptionRow({
       </div>
       <div lang="ja">
         <p
-          className={translation ? "" : "translation-pending"}
-          title={translation ? undefined : "翻訳待ち"}
+          className={provisional ? "translation-draft" : translation ? "" : "translation-pending"}
+          title={provisional ? "Chromeの仮訳。本翻訳が届くと置き換わります。" : translation ? undefined : "翻訳待ち"}
         >
+          {provisional && <span className="draft-badge">仮</span>}
           {translation || "—"}
         </p>
       </div>

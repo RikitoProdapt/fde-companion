@@ -1483,6 +1483,9 @@ select:focus-visible,
 .subtitle-labels > span:last-child {
   color: var(--violet);
   letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .subtitle-pair {
   font-size: 13px;
@@ -1512,6 +1515,30 @@ select:focus-visible,
 .translation-pending {
   font-size: 11px;
   color: #aaaaaa !important;
+}
+.translation-draft {
+  color: var(--text-quote);
+}
+.draft-badge {
+  font-size: 10px;
+  margin-right: 6px;
+  padding: 0 3px;
+  border: 1px solid var(--text-muted);
+  border-radius: 3px;
+  vertical-align: 1px;
+}
+.draft-translation-setup,
+.draft-translation-status {
+  font-size: 10px;
+  letter-spacing: 0;
+  font-weight: normal;
+  color: var(--text-quote);
+}
+.draft-translation-setup {
+  padding: 1px 5px;
+  border: 1px solid var(--window-border);
+  border-radius: 5px;
+  background: #ffffff0a;
 }
 .empty-transcript {
   display: flex;
