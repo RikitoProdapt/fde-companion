@@ -11,7 +11,7 @@ const snapshot = await (await fetch(base + "/api/bootstrap")).json();
 if (resolve(snapshot.extensionPath).toLowerCase() !== resolve(root, "extension").toLowerCase()) throw new Error("別のアプリが稼働中です。再起動しません。");
 const query = "$listener=Get-NetTCPConnection -LocalPort 4318 -State Listen; $app=Get-CimInstance Win32_Process -Filter ('ProcessId='+$listener.OwningProcess); @{pid=$app.ProcessId;name=$app.Name;command=$app.CommandLine}|ConvertTo-Json -Compress";
 const owner = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command", query], { windowsHide: true, encoding: "utf8" }));
-if (!Number.isInteger(owner.pid) || owner.name !== "node.exe" || !/(server[\\/]index\.mjs|scripts[\\/]start\.mjs|screen-audit-runner\.mjs)/.test(owner.command)) throw new Error("サーバープロセスを確認できませんでした。");
+if (!Number.isInteger(owner.pid) || owner.name !== "node.exe" || !/(server[\\/]index\.mjs|scripts[\\/]start\.mjs)/.test(owner.command)) throw new Error("サーバープロセスを確認できませんでした。");
 configureCodex();
 const resume = { capture: snapshot.state.capture === true, inputSource: snapshot.state.inputSource, selectedTab: snapshot.state.selectedTab };
 try { execFileSync("taskkill", ["/PID", String(owner.pid), "/T", "/F"], { windowsHide: true, stdio: "pipe" }); }
