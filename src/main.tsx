@@ -181,9 +181,9 @@ function App() {
     draftTranslator.current?.update(state?.sessionId || "", state?.captions || []);
   }, [state?.sessionId, state?.captions]);
   const captionsWithDrafts = useMemo(() => (state?.captions || []).map(caption => {
-    const draft = !caption.translation && draftTranslator.current?.get(caption.id, caption.text);
+    const draft = !caption.translation && draftTranslator.current?.display(state?.sessionId || "", caption.id);
     return draft ? { ...caption, translation: draft, provisional: true } : caption;
-  }), [state?.captions, draftVersion]);
+  }), [state?.sessionId, state?.captions, draftVersion]);
   const liveCaptions = useRef<AppState["captions"]>([]);
   liveCaptions.current = captionsWithDrafts;
   const lectureId = useRef("");
@@ -1221,7 +1221,6 @@ const CaptionRow = React.memo(function CaptionRow({
           className={provisional ? "translation-draft" : translation ? "" : "translation-pending"}
           title={provisional ? "Chromeの仮訳。本翻訳が届くと置き換わります。" : translation ? undefined : "翻訳待ち"}
         >
-          {provisional && <span className="draft-badge">仮</span>}
           {translation || "—"}
         </p>
       </div>

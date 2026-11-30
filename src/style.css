@@ -1519,14 +1519,6 @@ select:focus-visible,
 .translation-draft {
   color: var(--text-quote);
 }
-.draft-badge {
-  font-size: 10px;
-  margin-right: 6px;
-  padding: 0 3px;
-  border: 1px solid var(--text-muted);
-  border-radius: 3px;
-  vertical-align: 1px;
-}
 .draft-translation-setup,
 .draft-translation-status {
   font-size: 10px;

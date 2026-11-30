@@ -35,6 +35,17 @@ test("処理中に増えた字幕は最新版へまとめ、古い結果を表�
   resolve.shift()("APIを呼ばない");
   await tick();
   assert.equal(drafts.get(1, "Do not call the API"), "APIを呼ばない");
+  drafts.update("lecture", [caption(1, "Do not call the API yet")]);
+  assert.equal(drafts.display("lecture", 1), "APIを呼ばない");
+  assert.equal(drafts.display("other-lecture", 1), null);
+  resolve.shift()("まだAPIを呼ばない");
+  await tick();
+  assert.equal(drafts.display("lecture", 1), "まだAPIを呼ばない");
+  drafts.update("lecture", [caption(1, "Do not call the API yet", "本翻訳")]);
+  drafts.update("lecture", [caption(1, "Do not call the API yet. Wait.")]);
+  assert.equal(drafts.display("lecture", 1), "本翻訳");
+  resolve.shift()("更新後の仮訳");
+  await tick();
   drafts.dispose();
 });
 

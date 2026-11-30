@@ -14,7 +14,7 @@ export class DraftTranslations {
   private scope = "";
   private current = new Map<number, Caption>();
   private pending = new Map<number, string>();
-  private values = new Map<number, { source: string; text: string }>();
+  private values = new Map<number, { source: string; text: string; final?: boolean }>();
   private running = false;
   private disposed = false;
 
@@ -26,7 +26,11 @@ export class DraftTranslations {
 
   get(id: number, source: string) {
     const value = this.values.get(id);
-    return value?.source === source ? value.text : null;
+    return value?.source === source && !value.final ? value.text : null;
+  }
+
+  display(scope: string, id: number) {
+    return scope === this.scope ? this.values.get(id)?.text || null : null;
   }
 
   update(scope: string, captions: Caption[]) {
@@ -37,9 +41,10 @@ export class DraftTranslations {
       this.pending.clear();
     }
     this.current = new Map(captions.map(caption => [caption.id, caption]));
-    for (const id of this.values.keys()) if (!this.current.has(id) || this.current.get(id)?.translation) this.values.delete(id);
+    for (const id of this.values.keys()) if (!this.current.has(id)) this.values.delete(id);
     for (const id of this.pending.keys()) if (!this.current.has(id) || this.current.get(id)?.translation) this.pending.delete(id);
     for (const caption of captions) {
+      if (caption.translation) this.values.set(caption.id, { source: caption.text, text: caption.translation, final: true });
       if (!caption.translation && !this.get(caption.id, caption.text)) this.pending.set(caption.id, caption.text);
     }
     if (this.pending.size && this.status === "idle") void this.prepare();
