@@ -27,24 +27,6 @@ const ANALYSIS_SCHEMA = {
     },
   },
 };
-const translationSchema = caption => ({
-  type: "object", additionalProperties: false, required: ["translations"],
-  properties: { translations: {
-      type: "array",
-      minItems: 1,
-      maxItems: 1,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["id", "translation"],
-        properties: {
-          id: { type: "integer", enum: [caption.id] },
-          translation: { type: "string", maxLength: Math.max(256, caption.text.length * 3) },
-        },
-      },
-    },
-  },
-});
 export async function createApp({
   root,
   dataDir = join(root, "data"),
@@ -248,17 +230,15 @@ export async function createApp({
         for (const row of pending) translationPending.delete(row.id);
         try {
           const result = await translator.ask(
-            `講義原文の更新です。contextは文脈の更新、captionsは今回の翻訳対象です。captionsの全idだけをtranslationsに含めてください。\n${JSON.stringify({ context, captions })}`,
-            { outputSchema: translationSchema(captions[0]), threadId, onThread: id => store.meta(threadKey, id), onTiming: record => { timing = record; } },
+            context.length ? JSON.stringify({ context, text: captions[0].text }) : captions[0].text,
+            { threadId, onThread: id => store.meta(threadKey, id), onTiming: record => { timing = record; } },
           );
           receivedAt = performance.now();
           if (closing) return;
-          const data = JSON.parse(result);
-          if (!Array.isArray(data.translations) || data.translations.length !== captions.length ||
-            new Set(data.translations.map((t) => t.id)).size !== captions.length ||
-            !captions.every((c) => data.translations.some((t) => t.id === c.id && typeof t.translation === "string" && t.translation.trim())))
-            throw new Error("翻訳の応答形式を確認できませんでした。");
-          store.saveTranslations(captions, data.translations);
+          const translation = typeof result === "string" ? result.trim() : "";
+          if (!translation || translation.length > Math.max(256, captions[0].text.length * 3))
+            throw new Error("翻訳が空か、対象に対して長すぎます。");
+          store.saveTranslations(captions, [{ id: captions[0].id, translation }]);
           store.delivered(delta, deliveryKey);
           if (epoch === generation) { translationError = null; published = true; }
         } catch (error) {

@@ -9,17 +9,19 @@ import { WebSocket } from "ws";
 import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
 
+const translationPayload = prompt => prompt.startsWith('{"context":') ? JSON.parse(prompt) : { text: prompt };
+
 test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新から1件ずつ復旧する", async t => {
   const dir = mkdtempSync(join(tmpdir(), "fde-translation-recovery-"));
   const calls = [];
   let fail = true;
   const ai = { status: {}, start: async () => {}, close() {} };
   const translator = { ...ai, async ask(prompt, options) {
-    const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+    const payload = translationPayload(prompt);
     calls.push({ payload, options });
     if (fail) { fail = false; throw new Error("simulated failure"); }
     options.onThread?.(options.threadId);
-    return JSON.stringify({ translations: payload.captions.map(c => ({ id: c.id, translation: "訳:" + c.text })) });
+    return "訳:" + payload.text;
   } };
   const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44319, ai, translator, speech: { close() {} } });
   app.http.listen(44319, "127.0.0.1");
@@ -38,15 +40,14 @@ test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新か�
   assert.equal(app.store.translatedCaptions().filter(c => c.translation).length, 0);
   await app.startAi();
   await wait(() => app.store.translatedCaptions().every(c => c.translation));
-  assert.deepEqual(calls.map(c => c.payload.captions.map(row => row.id)), [[ids[2]], [ids[2]], [ids[1]], [ids[0]]]);
+  assert.deepEqual(calls.map(c => c.payload.text), ["Caption 2", "Caption 2", "Caption 1", "Caption 0"]);
   assert.ok(calls.every(c => c.options.threadId === "existing-thread"));
   for (const call of calls) {
-    const schema = call.options.outputSchema.properties.translations;
-    assert.equal(schema.minItems, 1);
-    assert.equal(schema.maxItems, 1);
-    assert.deepEqual(schema.items.properties.id.enum, [call.payload.captions[0].id]);
-    assert.ok(schema.items.properties.translation.maxLength >= 256);
+    assert.equal(call.options.outputSchema, undefined);
   }
+  assert.deepEqual(app.store.translatedCaptions().map(c => [c.id, c.translation]), ids.map((id, i) => [id, "訳:Caption " + i]));
+  assert.ok(calls[0].payload.context.length);
+  assert.deepEqual(Object.keys(calls.at(-1).payload), ["text"]);
   assert.equal(app.state().translationError, null);
 });
 
@@ -55,9 +56,9 @@ test("次の発言がなくても更新の止まった末尾を翻訳し、後�
   const calls = [];
   const ai = { status: {}, start: async () => {}, close() {} };
   const translator = { ...ai, async ask(prompt) {
-    const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
+    const payload = translationPayload(prompt);
     calls.push(payload);
-    return JSON.stringify({ translations: payload.captions.map(row => ({ id: row.id, translation: "訳:" + row.text })) });
+    return "訳:" + payload.text;
   } };
   const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44319, ai, translator, speech: { close() {} } });
   app.http.listen(44319, "127.0.0.1");
@@ -88,7 +89,8 @@ test("次の発言がなくても更新の止まった末尾を翻訳し、後�
   await wait(() => app.store.translatedCaptions()[0]?.translation === "訳:Corrected version.");
   assert.equal(app.store.captions().length, 1);
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].captions[0].id, id);
+  assert.deepEqual(calls[1], { text: "Corrected version." });
+  assert.equal(app.store.translatedCaptions()[0].id, id);
 });
 
 test("当日の講義をインド時間の午前0時で検索し、過去講義の選択や旧マーカーに左右されない", () => {
@@ -175,10 +177,9 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
       const thread = options.threadId || "thread-" + ++this.counter;
       this.threads.push(thread);
       options.onThread?.(thread);
+      if (this.translation) return "日本語訳です。";
       const payload = JSON.parse(prompt.slice(prompt.indexOf("\n") + 1));
       if (this.receiptEnabled) options.onInput?.();
-      if (payload.captions)
-        return JSON.stringify({ translations: payload.captions.map((c) => ({ id: c.id, translation: "日本語訳です。" })) });
       if (payload.request.type === "summary") {
         if (this.summaryGate) await new Promise((resolve, reject) => {
           const abort = () => { this.summaryAborts++; reject(new Error("interrupted")); };
@@ -204,6 +205,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   }
   const ai = new Ai();
   const translator = new Ai();
+  translator.translation = true;
   const app = await createApp({
     root: fileURLToPath(new URL("../", import.meta.url)),
     dataDir: dir,
@@ -295,10 +297,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   caption();
   await wait(() => app.state().captions[0].translation === "日本語訳です。");
   assert.equal(translator.prompts.length, 1);
-  const firstTranslation = JSON.parse(translator.prompts[0].slice(translator.prompts[0].indexOf("\n") + 1));
-  assert.equal(firstTranslation.captions.length, 1);
-  assert.equal(firstTranslation.captions[0].text, captionText);
-  assert.deepEqual(firstTranslation.context, []);
+  assert.equal(translator.prompts[0], captionText);
   assert.equal(app.state().captions.at(-1).translation, null);
   assert.equal(app.state().pendingWords, 7);
   await app.understand();
@@ -503,8 +502,7 @@ test("字幕は次の発言で翻訳、300語で要約、質問は同じスレ�
   ws.send(JSON.stringify({ type: "captions", tabId: 12, items: [{ key: "new-lecture", text: "A separate lecture about deployment." }, { key: "new-tail", text: "." }] }));
   await wait(() => app.state().captions[0]?.translation != null);
   assert.notEqual(translator.threads.at(-1), translationThread);
-  const translationPayload = JSON.parse(translator.prompts.at(-1).slice(translator.prompts.at(-1).indexOf("\n") + 1));
-  assert.deepEqual(translationPayload.context, []);
+  assert.equal(translator.prompts.at(-1), "A separate lecture about deployment.");
   assert.doesNotMatch(translator.prompts.at(-1), /idempotent/);
   const restored = await (await post("lectures/select", { id: previousLecture })).json();
   assert.equal(restored.state.captionCount, 3);
