@@ -11,7 +11,7 @@ import { Codex } from "./codex.mjs";
 import { Speech } from "./speech.mjs";
 import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS, SLIDE_TRANSLATION_INSTRUCTION } from "./prompts.mjs";
 import { screenChanged, selectScreens, recordScreens } from "./screen-context.mjs";
-import { ScreenDecisions } from "./screen-decisions.mjs";
+import { ScreenDeduplicator } from "./screen-dedup.mjs";
 import { SLIDE_TRANSLATION_SCHEMA, parseSlideTranslation } from "./slide-translation.mjs";
 import { exportEnglishStock } from "./english-stock.mjs";
 
@@ -46,7 +46,7 @@ export async function createApp({
     : randomBytes(32).toString("hex");
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, token, { mode: 0o600 });
   const store = new Store(join(dataDir, "lecture.sqlite"));
-  const screenDecisions = new ScreenDecisions(store);
+  const screenDedup = new ScreenDeduplicator(store);
   const instanceId = randomUUID();
   const indexPath = join(root, "dist/index.html");
   const buildId = existsSync(indexPath) ? readFileSync(indexPath, "utf8").match(/<script[^>]+src="([^"]+)"/)?.[1] || "development" : "development";
@@ -115,7 +115,7 @@ export async function createApp({
     const frame = store.db.prepare("SELECT id FROM frames WHERE session=? AND scene=? AND image IS NOT NULL ORDER BY at DESC,rowid DESC LIMIT 1").get(store.id, value.id);
     if (frame) {
       store.db.prepare("UPDATE frames SET importance=? WHERE id=?").run(JSON.stringify({ reason, shownMs: Math.round(value.shownMs), changes: Math.max(0, Math.min(100000, Number(value.changes) || 0)) }), frame.id);
-      screenDecisions.enqueue(frame.id);
+      screenDedup.enqueue(frame.id);
     }
   }
   function saveSharedFrame(image, scene = null, completedScene = null, keyframe = null, force = false) {
@@ -129,7 +129,7 @@ export async function createApp({
       store.db.prepare("UPDATE frames SET importance=? WHERE id=? AND importance IS NULL").run(JSON.stringify({ reason: "stable-content", stableMs: Math.round(keyframe.stableMs) }), frame.id);
     }
     store.meta("shared-frame:" + store.id, frame.id);
-    screenDecisions.enqueue(frame.id);
+    screenDedup.enqueue(frame.id);
     screen = true;
     store.db.prepare("UPDATE frames SET image=NULL WHERE session=? AND image IS NOT NULL AND importance IS NULL AND id NOT IN (SELECT frame_id FROM frame_deliveries WHERE kind='sent') AND id NOT IN (SELECT value FROM meta WHERE key LIKE 'frame:%') AND id NOT IN (SELECT json_extract(context,'$.screen.frameId') FROM messages WHERE session=? AND json_valid(context) AND json_extract(context,'$.screen.frameId') IS NOT NULL) AND id NOT IN (SELECT id FROM frames WHERE session=? ORDER BY at DESC LIMIT 12)").run(store.id, store.id, store.id);
     update();
@@ -1021,7 +1021,7 @@ export async function createApp({
       await new Promise((resolve) => http.close(resolve));
       await queue;
       await translationJob;
-      await screenDecisions.close();
+      await screenDedup.close();
       store.close();
     },
   };

@@ -1,5 +1,6 @@
 import jpeg from "jpeg-js";
 import pixelmatch from "pixelmatch";
+import { SCREEN_DEDUP_METHOD } from "./screen-dedup.mjs";
 
 const decoded = new Map();
 export const SCREEN_CHANGE_FRACTION = 0.001;
@@ -32,17 +33,25 @@ export async function selectScreens(store, chatId, current, forceCurrent = false
   const metrics = { candidates: candidates.length + Number(!!current), compared: 0 };
   const delivered = current && store.db.prepare("SELECT 1 FROM frame_deliveries WHERE chat=? AND frame_id=?").get(chatId, current.id);
   if (current?.image && (forceCurrent || !delivered)) selected.push({ ...current, role: forceCurrent ? "requested-current" : "current" });
-  const retained = new Set();
-  const decision = store.db.prepare("SELECT reference_id FROM screen_decisions WHERE frame_id=? AND duplicate=1");
+  const available = new Set(selected.map(frame => frame.id));
+  const decisions = new Map(store.db.prepare("SELECT d.frame_id,d.reference_id FROM screen_decisions d JOIN frames f ON f.id=d.frame_id WHERE f.session=? AND d.duplicate=1 AND d.method=?").all(store.id, SCREEN_DEDUP_METHOD).map(row => [row.frame_id, row.reference_id]));
+  function representative(id) {
+    const visited = new Set();
+    while (decisions.has(id)) {
+      if (visited.has(id)) return null;
+      visited.add(id);
+      id = decisions.get(id);
+    }
+    return id;
+  }
   const sent = store.db.prepare("SELECT 1 FROM frame_deliveries WHERE chat=? AND frame_id=? AND kind='sent'");
   for (let index = 0; index < selected.length;) {
     const frame = selected[index];
-    const duplicate = frame.role !== "requested-current" && decision.get(frame.id);
-    if (duplicate && (retained.has(duplicate.reference_id) || sent.get(chatId, duplicate.reference_id))) {
+    const target = frame.role !== "requested-current" && representative(frame.id);
+    if (target && target !== frame.id && (available.has(target) || sent.get(chatId, target))) {
       covered.push(frame);
       selected.splice(index, 1);
     } else {
-      retained.add(frame.id);
       index++;
     }
   }

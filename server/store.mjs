@@ -19,6 +19,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS captions(id INTEGER PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, source_key TEXT, text TEXT, speaker TEXT, at INTEGER, updated INTEGER, UNIQUE(session,source_key));
       CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, role TEXT, text TEXT, at INTEGER, context TEXT);
       CREATE TABLE IF NOT EXISTS frames(id TEXT PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE, hash TEXT, image TEXT, ocr TEXT, at INTEGER, updated INTEGER);
+      CREATE INDEX IF NOT EXISTS frames_session_at ON frames(session,at DESC);
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
       CREATE TABLE IF NOT EXISTS caption_analysis(caption_id INTEGER PRIMARY KEY REFERENCES captions(id) ON DELETE CASCADE,source TEXT NOT NULL,words INTEGER NOT NULL,translation TEXT);
       CREATE TABLE IF NOT EXISTS caption_translations(caption_id INTEGER PRIMARY KEY REFERENCES captions(id) ON DELETE CASCADE,source TEXT NOT NULL,translation TEXT NOT NULL);
@@ -26,8 +27,10 @@ export class Store {
       CREATE TABLE IF NOT EXISTS thread_captions(chat TEXT,caption_id INTEGER REFERENCES captions(id) ON DELETE CASCADE,source TEXT,PRIMARY KEY(chat,caption_id));
       CREATE TABLE IF NOT EXISTS frame_deliveries(chat TEXT,frame_id TEXT REFERENCES frames(id) ON DELETE CASCADE,kind TEXT NOT NULL,PRIMARY KEY(chat,frame_id));
       CREATE TABLE IF NOT EXISTS screen_decisions(frame_id TEXT PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE,reference_id TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,duplicate INTEGER NOT NULL,probability REAL,elapsed_ms INTEGER NOT NULL,usage TEXT,error TEXT,created INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS screen_dedup_batches(id INTEGER PRIMARY KEY,session TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,method TEXT NOT NULL,frame_ids TEXT NOT NULL,representatives TEXT,elapsed_ms INTEGER NOT NULL,usage TEXT,error TEXT,created INTEGER NOT NULL);
     `);
     const frameColumns = this.db.prepare("PRAGMA table_info(frames)").all();
+    if (!this.db.prepare("PRAGMA table_info(screen_decisions)").all().some(column => column.name === "method")) this.db.exec("ALTER TABLE screen_decisions ADD COLUMN method TEXT");
     for (const column of ["scene", "importance"])
       if (!frameColumns.some(c => c.name === column)) this.db.exec(`ALTER TABLE frames ADD COLUMN ${column} TEXT`);
     if (!hasAnalysis) {
