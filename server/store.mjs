@@ -25,6 +25,7 @@ export class Store {
       INSERT OR IGNORE INTO caption_translations SELECT caption_id,source,translation FROM caption_analysis WHERE translation IS NOT NULL;
       CREATE TABLE IF NOT EXISTS thread_captions(chat TEXT,caption_id INTEGER REFERENCES captions(id) ON DELETE CASCADE,source TEXT,PRIMARY KEY(chat,caption_id));
       CREATE TABLE IF NOT EXISTS frame_deliveries(chat TEXT,frame_id TEXT REFERENCES frames(id) ON DELETE CASCADE,kind TEXT NOT NULL,PRIMARY KEY(chat,frame_id));
+      CREATE TABLE IF NOT EXISTS screen_decisions(frame_id TEXT PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE,reference_id TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,duplicate INTEGER NOT NULL,probability REAL,elapsed_ms INTEGER NOT NULL,usage TEXT,error TEXT,created INTEGER NOT NULL);
     `);
     const frameColumns = this.db.prepare("PRAGMA table_info(frames)").all();
     for (const column of ["scene", "importance"])

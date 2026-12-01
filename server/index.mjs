@@ -1,6 +1,10 @@
 import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { loadEnvFile } from "node:process";
 import { createApp } from "./app.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
+const envFile = new URL("../.env", import.meta.url);
+if (existsSync(envFile)) loadEnvFile(fileURLToPath(envFile));
 const application = await createApp({
   root,
   dev: process.argv.includes("--dev"),

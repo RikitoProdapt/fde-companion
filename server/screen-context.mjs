@@ -32,6 +32,20 @@ export async function selectScreens(store, chatId, current, forceCurrent = false
   const metrics = { candidates: candidates.length + Number(!!current), compared: 0 };
   const delivered = current && store.db.prepare("SELECT 1 FROM frame_deliveries WHERE chat=? AND frame_id=?").get(chatId, current.id);
   if (current?.image && (forceCurrent || !delivered)) selected.push({ ...current, role: forceCurrent ? "requested-current" : "current" });
+  const retained = new Set();
+  const decision = store.db.prepare("SELECT reference_id FROM screen_decisions WHERE frame_id=? AND duplicate=1");
+  const sent = store.db.prepare("SELECT 1 FROM frame_deliveries WHERE chat=? AND frame_id=? AND kind='sent'");
+  for (let index = 0; index < selected.length;) {
+    const frame = selected[index];
+    const duplicate = frame.role !== "requested-current" && decision.get(frame.id);
+    if (duplicate && (retained.has(duplicate.reference_id) || sent.get(chatId, duplicate.reference_id))) {
+      covered.push(frame);
+      selected.splice(index, 1);
+    } else {
+      retained.add(frame.id);
+      index++;
+    }
+  }
   metrics.elapsedMs = Math.round(performance.now() - started);
   return { selected, covered, metrics };
 }
