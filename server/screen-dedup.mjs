@@ -1,20 +1,16 @@
-import { SCREEN_DEDUP_INSTRUCTION } from "./prompts.mjs";
 
-export const SCREEN_DEDUP_METHOD = "sol-6.2-low-batch-v1";
+export const SCREEN_DEDUP_METHOD = "model-batch-v2";
 
 export function parseRepresentatives(result, count) {
-  if (result.status !== "completed") throw new Error("invalid-output");
-  const text = result.output?.flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("");
-  const representatives = JSON.parse(text).representatives;
+  const representatives = JSON.parse(result).representatives;
   if (!Array.isArray(representatives) || representatives.length !== count || !representatives.every(index => Number.isInteger(index) && index >= 0 && index < count && representatives[index] === index)) throw new Error("invalid-output");
   return representatives;
 }
 
 export class ScreenDeduplicator {
-  constructor(store, { key = process.env.OPENAI_API_KEY, fetcher = fetch, waitMs = 60000 } = {}) {
+  constructor(store, { ai, waitMs = 60000 } = {}) {
     this.store = store;
-    this.key = key;
-    this.fetcher = fetcher;
+    this.ai = ai;
     this.waitMs = waitMs;
     this.pending = new Map();
     this.running = new Set();
@@ -23,7 +19,7 @@ export class ScreenDeduplicator {
     this.abort = new AbortController();
   }
   enqueue(id) {
-    if (!this.key || this.abort.signal.aborted || this.running.has(id)) return;
+    if (this.abort.signal.aborted || this.running.has(id)) return;
     const db = this.store.db;
     const frame = db.prepare("SELECT session FROM frames WHERE id=? AND importance IS NOT NULL AND image IS NOT NULL").get(id);
     if (!frame || db.prepare("SELECT 1 FROM screen_decisions WHERE frame_id=? AND method=?").get(id, SCREEN_DEDUP_METHOD)) return;
@@ -68,27 +64,19 @@ export class ScreenDeduplicator {
     let representatives = frames.map((_, index) => index), usage = null, error = null;
     if (frames.length > 1) {
       try {
-        const response = await this.fetcher("https://api.openai.com/v1/responses", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: "gpt-6.2-sol", reasoning: { effort: "low" }, service_tier: "default", store: false,
-            instructions: SCREEN_DEDUP_INSTRUCTION,
-            input: [{ role: "user", content: frames.flatMap((frame, index) => [
-              { type: "input_text", text: `Image ${index}; captured ${frame.at}` },
-              { type: "input_image", image_url: frame.image, detail: "low" },
-            ]) }],
-            text: { format: { type: "json_schema", name: "deduplication", strict: true, schema: {
+        const result = await this.ai.ask(
+          frames.map((frame, index) => `Image ${index}; captured ${frame.at}`).join("\n"),
+          {
+            images: frames.map(frame => frame.image),
+            signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(12000)]),
+            outputSchema: {
               type: "object", additionalProperties: false, required: ["representatives"], properties: {
                 representatives: { type: "array", minItems: frames.length, maxItems: frames.length, items: { type: "integer", minimum: 0, maximum: frames.length - 1 } },
               },
-            } } }, max_output_tokens: 4000,
-          }),
-          signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(12000)]),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const result = await response.json();
-        usage = result.usage ?? null;
+            },
+            onTiming: record => { usage = { model: record.model, auth: this.ai.status?.auth, tokens: record.tokens }; },
+          },
+        );
         representatives = parseRepresentatives(result, frames.length);
       } catch (cause) {
         error = cause.name === "TimeoutError" ? "timeout" : cause.message?.match(/^HTTP \d+$/)?.[0] || "invalid-or-failed-response";
@@ -117,6 +105,7 @@ export class ScreenDeduplicator {
   }
   async close() {
     this.abort.abort();
+    this.ai.close();
     clearTimeout(this.timer);
     this.pending.clear();
     await this.job;

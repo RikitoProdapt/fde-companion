@@ -2,13 +2,16 @@ import { EventEmitter } from "node:events";
 import { TurnTiming } from "./turn-timing.mjs";
 
 export class OpenAI extends EventEmitter {
-  constructor({ model, effort, instructions, key = process.env.OPENAI_API_KEY, fetcher = fetch } = {}) {
+  constructor({ model, effort, instructions, key = process.env.OPENAI_API_KEY, fetcher = fetch, store = true, imageDetail = "auto", maxOutputTokens } = {}) {
     super();
     this.model = model;
     this.effort = effort;
     this.instructions = instructions;
     this.key = key;
     this.fetcher = fetcher;
+    this.store = store;
+    this.imageDetail = imageDetail;
+    this.maxOutputTokens = maxOutputTokens;
     this.contextKey = "openai";
     this.status = { ready: false, auth: "api", model, effort, error: null };
   }
@@ -35,10 +38,11 @@ export class OpenAI extends EventEmitter {
     let status = "failed";
     try {
       aborted.throwIfAborted();
-      const content = [{ type: "input_text", text: prompt }, ...[image, ...images].filter(Boolean).map(url => ({ type: "input_image", image_url: url, detail: "auto" }))];
+      const content = [{ type: "input_text", text: prompt }, ...[image, ...images].filter(Boolean).map(url => ({ type: "input_image", image_url: url, detail: this.imageDetail }))];
       const input = [...(threadId ? [] : [{ role: "developer", content: this.instructions }]), { role: "user", content }];
       const body = {
-        model: this.model, input, stream: true, store: true,
+        model: this.model, input, stream: true, store: this.store,
+        ...(this.maxOutputTokens ? { max_output_tokens: this.maxOutputTokens } : {}),
         ...(threadId ? { previous_response_id: threadId } : {}),
         ...(this.effort ? { reasoning: { effort: this.effort } } : {}),
         ...(outputSchema ? { text: { format: { type: "json_schema", name: "result", strict: true, schema: outputSchema } } } : {}),

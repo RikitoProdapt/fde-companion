@@ -10,26 +10,23 @@ function frame(store, name) {
   store.db.prepare("UPDATE frames SET importance='{}' WHERE id=?").run(value.id);
   return value;
 }
-const result = representatives => ({ status: "completed", output: [{ content: [{ type: "output_text", text: JSON.stringify({ representatives }) }] }], usage: { input_tokens: 1000, output_tokens: 20 } });
-const response = representatives => ({ ok: true, json: async () => result(representatives) });
+const result = representatives => JSON.stringify({ representatives });
+const client = ask => ({ status: { auth: "chatgpt" }, ask, close() {} });
 
-test("低詳細の一括判定で新しい代表へ集約し、原画像・明示添付・新スレッドを保持する", async () => {
+test("設定したAIの一括判定で新しい代表へ集約し、原画像・明示添付・新スレッドを保持する", async () => {
   const store = new Store(":memory:"), requests = [];
-  const service = new ScreenDeduplicator(store, { key: "test", fetcher: async (url, options) => {
-    const body = JSON.parse(options.body); requests.push(body);
-    assert.equal(url, "https://api.openai.com/v1/responses");
-    return response(Array(body.input[0].content.length / 2).fill(body.input[0].content.length / 2 - 1));
-  } });
+  const service = new ScreenDeduplicator(store, { ai: client(async (prompt, options) => {
+    requests.push(options);
+    assert.match(prompt, /Image 0;/);
+    return result(Array(options.images.length).fill(options.images.length - 1));
+  }) });
   try {
     const frames = Array.from({ length: 6 }, (_, i) => frame(store, "slide-" + i));
     for (const f of frames.slice(1)) { service.enqueue(f.id); service.enqueue(f.id); }
     await service.flush();
     assert.equal(requests.length, 1);
-    assert.equal(requests[0].model, "gpt-6.2-sol");
-    assert.equal(requests[0].reasoning.effort, "low");
-    assert.equal(requests[0].service_tier, "default");
-    assert.equal(requests[0].store, false);
-    assert.equal(requests[0].input[0].content.filter(c => c.type === "input_image" && c.detail === "low").length, 6);
+    assert.equal(requests[0].images.length, 6);
+    assert.equal(requests[0].outputSchema.properties.representatives.maxItems, 6);
     const plan = await selectScreens(store, store.chatId, frames.at(-1));
     assert.deepEqual(plan.selected.map(f => f.id), [frames.at(-1).id]);
     assert.equal(plan.covered.length, 5);
@@ -48,10 +45,10 @@ test("低詳細の一括判定で新しい代表へ集約し、原画像・明�
 
 test("後続バッチで代表が変わっても、過去の省略先を残る画像へ直接つなぎ直す", async () => {
   const store = new Store(":memory:");
-  const service = new ScreenDeduplicator(store, { key: "test", fetcher: async (_, options) => {
-    const n = JSON.parse(options.body).input[0].content.length / 2;
-    return response(Array(n).fill(n - 1));
-  } });
+  const service = new ScreenDeduplicator(store, { ai: client(async (_, options) => {
+    const n = options.images.length;
+    return result(Array(n).fill(n - 1));
+  }) });
   try {
     const a = frame(store, "a"), b = frame(store, "b");
     service.enqueue(a.id); service.enqueue(b.id); await service.flush();
@@ -64,7 +61,7 @@ test("後続バッチで代表が変わっても、過去の省略先を残る�
 
 test("判定待ちで質問を待たせず、処理中の同じ画像を再登録しない", async () => {
   const store = new Store(":memory:"); let complete;
-  const service = new ScreenDeduplicator(store, { key: "test", fetcher: () => new Promise(resolve => { complete = resolve; }) });
+  const service = new ScreenDeduplicator(store, { ai: client(() => new Promise(resolve => { complete = resolve; })) });
   try {
     const a = frame(store, "a"), b = frame(store, "b");
     service.enqueue(a.id); service.enqueue(b.id);
@@ -72,19 +69,18 @@ test("判定待ちで質問を待たせず、処理中の同じ画像を再登�
     service.enqueue(b.id);
     assert.equal(service.pending.size, 0);
     assert.equal((await selectScreens(store, store.chatId, b)).selected.length, 2);
-    complete(response([1, 1])); await job;
+    complete(result([1, 1])); await job;
     assert.deepEqual((await selectScreens(store, store.chatId, b)).selected.map(f => f.id), [b.id]);
   } finally { await service.close(); store.close(); }
 });
 
 test("失敗・不完全な回答・循環・不正な番号では新規画像をすべて残す", async () => {
   for (const mock of [
-    { ok: false, status: 429 },
-    { ok: true, json: async () => ({ ...result([1, 1]), status: "incomplete" }) },
-    response([1, 0]), response([2, 2]), response([1]),
+    new Error("HTTP 429"), "{",
+    result([1, 0]), result([2, 2]), result([1]),
   ]) {
     const store = new Store(":memory:");
-    const service = new ScreenDeduplicator(store, { key: "test", fetcher: async () => mock });
+    const service = new ScreenDeduplicator(store, { ai: client(async () => { if (mock instanceof Error) throw mock; return mock; }) });
     try {
       const a = frame(store, "a"), b = frame(store, "b");
       service.enqueue(a.id); service.enqueue(b.id); await service.flush();
@@ -98,10 +94,10 @@ test("失敗・不完全な回答・循環・不正な番号では新規画像�
 
 test("少数でも待機期限に実行し、講義を混ぜず、比較は最大10枚とする", async () => {
   const store = new Store(":memory:"), counts = [];
-  const service = new ScreenDeduplicator(store, { key: "test", waitMs: 20, fetcher: async (_, options) => {
-    const n = JSON.parse(options.body).input[0].content.length / 2; counts.push(n);
-    return response(Array.from({ length: n }, (_, i) => i));
-  } });
+  const service = new ScreenDeduplicator(store, { waitMs: 20, ai: client(async (_, options) => {
+    const n = options.images.length; counts.push(n);
+    return result(Array.from({ length: n }, (_, i) => i));
+  }) });
   try {
     for (let i = 0; i < 10; i++) frame(store, "history-" + i);
     const fresh = frame(store, "fresh"); service.enqueue(fresh.id);
@@ -118,9 +114,9 @@ test("少数でも待機期限に実行し、講義を混ぜず、比較は最�
   } finally { await service.close(); store.close(); }
 });
 
-test("旧判定・対応先なし・循環では省かず、キーなしではAPIを呼ばない", async () => {
+test("旧判定・対応先なし・循環では省かない", async () => {
   const store = new Store(":memory:");
-  const service = new ScreenDeduplicator(store, { key: "", fetcher: async () => { throw new Error("must not call"); } });
+  const service = new ScreenDeduplicator(store, { ai: client(async () => { throw new Error("must not call"); }) });
   try {
     const a = frame(store, "a"), b = frame(store, "b");
     store.db.prepare("INSERT INTO screen_decisions(frame_id,reference_id,duplicate,probability,elapsed_ms,created) VALUES(?,?,1,1,1,1)").run(a.id, b.id);
@@ -128,8 +124,6 @@ test("旧判定・対応先なし・循環では省かず、キーなしではAP
     store.db.prepare("UPDATE screen_decisions SET method=?").run(SCREEN_DEDUP_METHOD);
     store.db.prepare("INSERT INTO screen_decisions(frame_id,reference_id,duplicate,elapsed_ms,created,method) VALUES(?,?,1,1,1,?)").run(b.id, a.id, SCREEN_DEDUP_METHOD);
     assert.equal((await selectScreens(store, store.chatId, b)).selected.length, 2);
-    service.enqueue(a.id);
-    assert.equal(service.pending.size, 0);
     store.db.prepare("DELETE FROM screen_decisions WHERE frame_id=?").run(b.id);
     store.db.prepare("UPDATE frames SET image=NULL WHERE id=?").run(b.id);
     assert.deepEqual((await selectScreens(store, store.chatId, null)).selected.map(f => f.id), [a.id]);

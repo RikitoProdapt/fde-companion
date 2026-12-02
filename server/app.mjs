@@ -34,6 +34,7 @@ export async function createApp({
   dataDir = join(root, "data"),
   ai,
   translator,
+  screenAi,
   speech,
   port = 4318,
   dev = false,
@@ -47,7 +48,7 @@ export async function createApp({
     : randomBytes(32).toString("hex");
   if (!existsSync(tokenFile)) writeFileSync(tokenFile, token, { mode: 0o600 });
   const store = new Store(join(dataDir, "lecture.sqlite"));
-  const screenDedup = new ScreenDeduplicator(store);
+  const screenDedup = new ScreenDeduplicator(store, { ai: screenAi ?? createAI("screen", join(dataDir, "screen-workspace")) });
   const instanceId = randomUUID();
   const indexPath = join(root, "dist/index.html");
   const buildId = existsSync(indexPath) ? readFileSync(indexPath, "utf8").match(/<script[^>]+src="([^"]+)"/)?.[1] || "development" : "development";

@@ -28,6 +28,20 @@ test("APIキーがあっても既定はサブスクで、方式・モデル・�
   assert.throws(() => createAI("question", ".", { FDE_AI_PROVIDER: "typo" }), /FDE_AI_PROVIDER/);
 });
 
+test("画像判定も共通方式と質問モデルを継承し、明示した場合だけ別の方式・モデルを使う", () => {
+  const env = { FDE_AI_PROVIDER: "codex", FDE_QUESTION_MODEL: "gpt-6-luna", OPENAI_API_KEY: "test-key" };
+  const subscription = createAI("screen", ".", env);
+  assert.ok(subscription instanceof Codex);
+  assert.equal(subscription.model, "gpt-6-luna");
+  assert.equal(subscription.reuseThread, false);
+  const api = createAI("screen", ".", { ...env, FDE_SCREEN_DEDUP_PROVIDER: "openai", FDE_SCREEN_DEDUP_MODEL: "chosen-screen-model", FDE_SCREEN_DEDUP_EFFORT: "" });
+  assert.ok(api instanceof OpenAI);
+  assert.equal(api.model, "chosen-screen-model");
+  assert.equal(api.effort, "");
+  assert.equal(api.store, false);
+  assert.equal(api.imageDetail, "low");
+});
+
 test("APIは画像と構造化出力を送信し、UTF-8分割を処理して差分表示・文脈・usageを引き継ぐ", async () => {
   const requests = [], deltas = [], timing = [], saved = [];
   let acknowledged = 0;

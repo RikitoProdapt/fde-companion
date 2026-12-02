@@ -36,8 +36,21 @@ PCマイクで文字起こしする場合は、入力元でマイクを選び、
 - マイクの文字起こしはfaster-whisperでPC内処理します。認識モデルは初回セットアップで取得します。
 - 翻訳・質問には各自が選んだCodexサブスク認証またはAPIキーを使い、字幕・質問・必要な共有画像をOpenAIへ送信します。API接続は従量課金です。
 - 履歴・画像・英語ストックは`data`、音声認識環境は`.cache`に保存します。これらは初期配布物に含みません。
-- サブスク接続ではAPIキーは任意です。キーを設定すると画像重複判定にもAPI課金が発生します。API接続では翻訳・質問にもAPIキーが必要です。
+- 画像重複判定も共通の接続方式と質問モデルを使います。サブスク接続なら画像判定にAPIキーは不要です。APIキーの存在だけでAPI接続へ切り替わりません。
 - 更新時はアプリのファイルを差し替え、既存の`data`・`.cache`・`.env`を残してください。起動中のサーバーは終了してから更新します。
+
+Lunaだけを使う場合の`.env`例です。画像判定もLunaのサブスク枠で動きます。
+
+```dotenv
+FDE_AI_PROVIDER=codex
+FDE_QUESTION_MODEL=gpt-6-luna
+FDE_QUESTION_EFFORT=low
+FDE_TRANSLATION_MODEL=gpt-6-luna
+FDE_TRANSLATION_EFFORT=low
+OPENAI_API_KEY=
+```
+
+画像判定だけ別に設定する場合は`FDE_SCREEN_DEDUP_PROVIDER`（`codex`／`openai`）、`FDE_SCREEN_DEDUP_MODEL`、`FDE_SCREEN_DEDUP_EFFORT`を指定します。方式・モデルを空にすると共通の方式・質問モデルを継承します。画像判定の推論量は既定で`low`です。サブスクでは質問・翻訳と同じアカウントの利用枠を消費します。
 
 ## 依存関係
 
