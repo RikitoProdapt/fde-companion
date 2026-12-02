@@ -7,9 +7,9 @@ import { appendFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { Store, lectureDate } from "./store.mjs";
-import { Codex } from "./codex.mjs";
+import { createAI } from "./ai-config.mjs";
 import { Speech } from "./speech.mjs";
-import { SUMMARY_INSTRUCTION, TRANSLATION_INSTRUCTIONS, SLIDE_TRANSLATION_INSTRUCTION } from "./prompts.mjs";
+import { SUMMARY_INSTRUCTION, SLIDE_TRANSLATION_INSTRUCTION } from "./prompts.mjs";
 import { screenChanged, selectScreens, recordScreens } from "./screen-context.mjs";
 import { ScreenDeduplicator } from "./screen-dedup.mjs";
 import { SLIDE_TRANSLATION_SCHEMA, parseSlideTranslation } from "./slide-translation.mjs";
@@ -54,8 +54,8 @@ export async function createApp({
   speech ??= new Speech(root);
   let inputSource = resume.inputSource === "microphone" ? "microphone" : "teams", microphoneSession = null;
   let switchingLecture = false;
-  ai ??= new Codex({ cwd: join(dataDir, "ai-workspace"), reuseThread: true, autoCompactTokenLimit: 400000 });
-  translator ??= new Codex({ cwd: join(dataDir, "translation-workspace"), model: "gpt-6-luna", effort: "low", instructions: TRANSLATION_INSTRUCTIONS, reuseThread: true, autoCompactTokenLimit: 96000 });
+  ai ??= createAI("question", join(dataDir, "ai-workspace"));
+  translator ??= createAI("translation", join(dataDir, "translation-workspace"));
   const app = express();
   const http = createServer(app);
   const wss = new WebSocketServer({ noServer: true, maxPayload: 7000000 });
@@ -223,8 +223,8 @@ export async function createApp({
         let timing = null, receivedAt = null, published = false;
         const epoch = generation;
         const lectureId = store.id;
-        const threadKey = "translation-thread:" + lectureId;
-        const deliveryKey = "translation:" + lectureId;
+        const threadKey = (translator.contextKey ? translator.contextKey + ":" : "") + "translation-thread:" + lectureId;
+        const deliveryKey = (translator.contextKey ? translator.contextKey + ":" : "") + "translation:" + lectureId;
         if (translationError) { translationError = null; update(); }
         const threadId = store.meta(threadKey);
         const draftIds = new Set(store.db.prepare("SELECT max(id) AS id FROM captions WHERE session=? AND source_key GLOB '[0-9]*:*' GROUP BY substr(source_key,1,instr(source_key,':')-1)").all(lectureId).map(row => row.id));
@@ -269,10 +269,11 @@ export async function createApp({
     { chatId = store.chatId, signal, onDelta, outputSchema, userId, currentFrame, questionTiming } = {},
   ) {
     const started = performance.now();
-    const nativeThread = store.nativeThread(chatId);
-    const captions = nativeThread ? store.lectureDelta(chatId) : store.captions(100000);
+    const contextId = ai.contextKey ? ai.contextKey + ":" + chatId : chatId;
+    const nativeThread = store.nativeThread(contextId);
+    const captions = nativeThread ? store.lectureDelta(contextId) : store.captions(100000);
     const frame = currentFrame || (screen ? latestSharedFrame() : null);
-    const plan = await selectScreens(store, chatId, frame, !!currentFrame);
+    const plan = await selectScreens(store, contextId, frame, !!currentFrame);
     const screenSelectionMs = Math.round(performance.now() - started);
     if (signal?.aborted) throw new Error("回答を停止しました。");
     const history = nativeThread ? [] : store.messages(1000).filter(m => m.id !== userId && m.role !== "system" && m.text);
@@ -283,13 +284,13 @@ export async function createApp({
     if (Object.keys(lecture).length) payload.lecture = lecture;
     if (history.length) payload.previousConversation = history.map(({ role, text }) => ({ role, text }));
     const markDelivered = () => {
-      store.delivered(captions, chatId);
-      recordScreens(store, chatId, plan);
-      if (frame) store.meta("frame:" + chatId, frame.id);
+      store.delivered(captions, contextId);
+      recordScreens(store, contextId, plan);
+      if (frame) store.meta("frame:" + contextId, frame.id);
     };
     const result = await ai.ask(JSON.stringify(payload), {
       threadId: nativeThread,
-      onThread: id => store.nativeThread(chatId, id),
+      onThread: id => store.nativeThread(contextId, id),
       onInput: () => { if (nativeThread) markDelivered(); },
       image: plan.selected[0]?.image,
       images: plan.selected.slice(1).map(f => f.image),

@@ -11,7 +11,7 @@
 ## 動作範囲と厳守事項
 
 - UI・データ保存・画面差分判定・マイク音声認識はローカルで処理します。
-- 本翻訳・質問は、Codex CLIのChatGPTサブスク認証でOpenAIへ送信します。完全オフラインではありません。API課金へ自動切り替えしません。
+- 本翻訳・質問は、既定ではCodex CLIのChatGPTサブスク認証でOpenAIへ送信します。`.env`で明示した場合はOpenAI APIを使えます。完全オフラインではありません。API課金へ自動切り替えしません。
 - Teamsは読み取り専用です。投稿・編集・削除・ボタン操作や、Teamsのマイク・スピーカー・カメラの有効化、音声再生を行いません。
 - 字幕は文字データから取得し、OCRは使いません。共有画面は既存の共有video要素から読み取り、画面共有ダイアログは使いません。
 - PCマイク入力は別途承認済みです。ブラウザの許可を得てこのPCのマイクを使い、Teamsの音声設定には触れません。
@@ -97,7 +97,22 @@ Pixelmatchはスクリーンショット比較用の軽量ライブラリです�
 
 ## 起動と設定
 
-必要なものはNode.js 24以降、ChromeまたはEdge、ChatGPTで認証したCodex CLIです。PCマイクを使う初回準備にはPythonとネット接続も必要です。
+必要なものはNode.js 24以降、ChromeまたはEdgeです。サブスク接続にはChatGPTで認証したCodex CLI、API接続には自分のOpenAI APIキーが必要です。PCマイクを使う初回準備にはPythonとネット接続も必要です。
+
+接続方式とモデルは、`.env.example`を`.env`へコピーして起動前に設定します。
+
+```dotenv
+FDE_AI_PROVIDER=codex
+FDE_QUESTION_MODEL=gpt-6.1-sol
+FDE_QUESTION_EFFORT=medium
+FDE_TRANSLATION_MODEL=gpt-6-luna
+FDE_TRANSLATION_EFFORT=low
+OPENAI_API_KEY=
+```
+
+`FDE_AI_PROVIDER=codex`はサブスク、`openai`はAPI従量課金です。未設定なら従来どおりサブスクを使います。APIでは`OPENAI_API_KEY`を設定し、利用可能なAPIモデル名を指定します。推論量に非対応のモデルでは該当する`_EFFORT`を空にしてください。API接続にCodex CLIは不要です。質問と翻訳は同じ接続方式を使い、それぞれ別のモデルを指定できます。変更はサーバー再起動で反映します。
+
+API接続はResponses APIのストリーミングを使い、英文・画像・質問の文脈を継続します。共通指示は最初のdeveloperメッセージだけに含めます。APIの応答状態はOpenAI側に保存して継続に利用するため、API組織のデータ保持設定が適用されます。サブスクのCodex自動圧縮設定はAPI接続には適用されません。トークン使用量は既存の時間計測ログへ本文・キーなしで記録します。サブスクとAPIの会話状態は分離し、自動切り替えは行いません。[公式の会話状態の説明](https://developers.openai.com/api/docs/guides/conversation-state)
 
 ```powershell
 npm.cmd ci

@@ -9,6 +9,48 @@ import { WebSocket } from "ws";
 import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
 import { CAPTION_SEPARATOR } from "../server/translation-batch.mjs";
+import { OpenAI } from "../server/openai.mjs";
+
+test("APIの質問はサブスクの送信済み記録と分離し、2回目から字幕差分と応答IDを使う", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "fde-api-context-"));
+  const calls = [];
+  const ai = new OpenAI({ model: "test-model", key: "test-key", instructions: "rules", fetcher: async (_url, options) => {
+    calls.push(JSON.parse(options.body));
+    const event = { type: "response.completed", response: { id: "resp_" + calls.length, status: "completed", output: [{ content: [{ type: "output_text", text: "answer" }] }] } };
+    return new Response("data: " + JSON.stringify(event) + "\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  } });
+  const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44322, ai,
+    translator: { status: {}, start: async () => {}, close() {} }, speech: { close() {} },
+  });
+  app.http.listen(44322, "127.0.0.1");
+  await once(app.http, "listening");
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  const chatId = app.store.chatId;
+  app.store.caption({ key: "test:1", text: "First caption" });
+  app.store.nativeThread(chatId, "codex_old");
+  app.store.delivered(app.store.captions(), chatId);
+  const ask = async () => {
+    const count = calls.length;
+    const response = await fetch("http://127.0.0.1:44322/api/chat", { method: "POST",
+      headers: { "Content-Type": "application/json", "X-Local-Token": app.token }, body: JSON.stringify({ text: "question" }),
+    });
+    assert.equal(response.status, 202);
+    const deadline = Date.now() + 2000;
+    while (calls.length === count || app.state().busy) {
+      if (Date.now() > deadline) throw new Error("Question timed out");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  await ask();
+  assert.equal(calls[0].previous_response_id, undefined);
+  assert.equal(JSON.parse(calls[0].input.at(-1).content[0].text).lecture.captions.length, 1);
+  app.store.caption({ key: "test:2", text: "Second caption" });
+  await ask();
+  assert.equal(calls[1].previous_response_id, "resp_1");
+  assert.deepEqual(JSON.parse(calls[1].input[0].content[0].text).lecture.captions.map(row => row.text), ["Second caption"]);
+  assert.equal(app.store.nativeThread(chatId), "codex_old");
+  assert.equal(app.store.nativeThread("openai:" + chatId), "resp_2");
+});
 
 const translationPayload = prompt => prompt.startsWith('{"context":') ? JSON.parse(prompt) : { text: prompt };
 

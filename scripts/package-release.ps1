@@ -38,5 +38,11 @@ try {
 $resolved = [IO.Path]::GetFullPath($staging)
 $allowed = [IO.Path]::GetFullPath($releaseRoot) + [IO.Path]::DirectorySeparatorChar
 if (-not $resolved.StartsWith($allowed, [StringComparison]::OrdinalIgnoreCase)) { throw "Invalid staging path." }
-Remove-Item -LiteralPath $resolved -Recurse -Force
+for ($attempt = 0; $attempt -lt 4; $attempt++) {
+    try { Remove-Item -LiteralPath $resolved -Recurse -Force; break }
+    catch {
+        if ($attempt -eq 3) { throw }
+        Start-Sleep -Milliseconds 500
+    }
+}
 Write-Output ("Size: {0:N1} MB" -f ((Get-Item -LiteralPath $zip).Length / 1MB))
