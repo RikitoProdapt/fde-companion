@@ -218,7 +218,7 @@ export async function createApp({
         const started = performance.now();
         const pending = selectTranslationBatch(translationPending.values(), single);
         for (const row of pending) translating.set(row.id, row.text);
-        const captions = pending.map(({ id, text }) => ({ id, text }));
+        const captions = pending.map(({ id, text, source_key }) => ({ id, text, source_key }));
         const queueWaitMs = Math.round(started - Math.min(...pending.map(row => row.queuedAt)));
         let timing = null, receivedAt = null, published = false;
         const epoch = generation;

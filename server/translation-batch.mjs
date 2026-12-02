@@ -1,5 +1,25 @@
 export const CAPTION_SEPARATOR = "<<<CAPTION>>>";
 
+export function translationSource(row) {
+  if (!row.source_key?.startsWith("mic:")) return row.text;
+  const words = [...row.text.matchAll(/\S+/g)], removals = [];
+  for (let start = 0; start < words.length; start++) {
+    for (let size = 3; size <= 20 && start + size * 3 <= words.length; size++) {
+      let end = start + size;
+      while (end < words.length && words[end][0].toLowerCase() === words[start + (end - start) % size][0].toLowerCase()) end++;
+      const repeats = Math.floor((end - start) / size);
+      if (repeats < 3) continue;
+      const last = start + size * repeats - 1;
+      removals.push([words[start + size].index, words[last].index + words[last][0].length]);
+      start = last;
+      break;
+    }
+  }
+  let text = row.text;
+  for (const [start, end] of removals.reverse()) text = text.slice(0, start) + text.slice(end);
+  return removals.length ? text.replace(/\s+/g, " ").trim() : text;
+}
+
 export function selectTranslationBatch(rows, single = false) {
   const ordered = [...rows].sort((a, b) => b.id - a.id);
   if (single || !ordered[0]?.source_key?.startsWith("mic:")) return ordered.slice(0, 1);
@@ -9,7 +29,7 @@ export function selectTranslationBatch(rows, single = false) {
 }
 
 export function translationText(captions) {
-  return captions.map(row => row.text).join("\n" + CAPTION_SEPARATOR + "\n");
+  return captions.map(translationSource).join("\n" + CAPTION_SEPARATOR + "\n");
 }
 
 export function parseTranslations(captions, result) {
