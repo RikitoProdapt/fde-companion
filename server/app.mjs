@@ -14,6 +14,7 @@ import { screenChanged, selectScreens, recordScreens } from "./screen-context.mj
 import { ScreenDeduplicator } from "./screen-dedup.mjs";
 import { SLIDE_TRANSLATION_SCHEMA, parseSlideTranslation } from "./slide-translation.mjs";
 import { exportEnglishStock } from "./english-stock.mjs";
+import { selectTranslationBatch, translationText, parseTranslations } from "./translation-batch.mjs";
 
 const HELP =
   "Teamsで文字起こしを表示し、上の「開始」を押してください。講義の文脈を自動で整理します。質問は日本語・英語のどちらでもどうぞ。";
@@ -205,16 +206,17 @@ export async function createApp({
   }
   function restoreTranslations() {
     const drafts = new Set(store.db.prepare("SELECT max(id) AS id FROM captions WHERE session=? AND source_key GLOB '[0-9]*:*' GROUP BY substr(source_key,1,instr(source_key,':')-1)").all(store.id).map(row => row.id));
-    const rows = store.db.prepare("SELECT c.id,c.text,c.updated FROM captions c LEFT JOIN caption_translations t ON t.caption_id=c.id WHERE c.session=? AND (t.source IS NULL OR t.source<>c.text) ORDER BY c.id").all(store.id);
+    const rows = store.db.prepare("SELECT c.id,c.source_key,c.text,c.updated FROM captions c LEFT JOIN caption_translations t ON t.caption_id=c.id WHERE c.session=? AND (t.source IS NULL OR t.source<>c.text) ORDER BY c.id").all(store.id);
     for (const row of rows) if (!drafts.has(row.id) || Date.now() - row.updated >= 4000) queueTranslation(row);
     translatePending();
   }
   function translatePending() {
     if (translationJob || closing || !translationPending.size) return;
     translationJob = (async () => {
+      let single = false;
       while (!closing && translationPending.size) {
         const started = performance.now();
-        const pending = [...translationPending.values()].sort((a, b) => b.id - a.id).slice(0, 1);
+        const pending = selectTranslationBatch(translationPending.values(), single);
         for (const row of pending) translating.set(row.id, row.text);
         const captions = pending.map(({ id, text }) => ({ id, text }));
         const queueWaitMs = Math.round(started - Math.min(...pending.map(row => row.queuedAt)));
@@ -233,16 +235,14 @@ export async function createApp({
           .map(({ id, text }) => ({ id, text }));
         for (const row of pending) translationPending.delete(row.id);
         try {
+          const text = translationText(captions);
           const result = await translator.ask(
-            context.length ? JSON.stringify({ context, text: captions[0].text }) : captions[0].text,
+            context.length ? JSON.stringify({ context, text }) : text,
             { threadId, onThread: id => store.meta(threadKey, id), onTiming: record => { timing = record; } },
           );
           receivedAt = performance.now();
           if (closing) return;
-          const translation = typeof result === "string" ? result.trim() : "";
-          if (!translation || translation.length > Math.max(256, captions[0].text.length * 3))
-            throw new Error("翻訳が空か、対象に対して長すぎます。");
-          store.saveTranslations(captions, [{ id: captions[0].id, translation }]);
+          store.saveTranslations(captions, parseTranslations(captions, result));
           store.delivered(delta, deliveryKey);
           if (epoch === generation) { translationError = null; published = true; }
         } catch (error) {
@@ -250,6 +250,7 @@ export async function createApp({
           if (epoch === generation) {
             translationError = error.code === "TURN_TIMEOUT" ? "翻訳が3分以内に完了しなかったため中断しました。" : `翻訳: ${error.message}`;
             for (const row of pending) if (!translationPending.has(row.id)) translationPending.set(row.id, row);
+            if (error.code === "TRANSLATION_BATCH_INVALID") { single = true; continue; }
           }
           break;
         } finally {
@@ -361,7 +362,7 @@ export async function createApp({
   let tailAttempt = null;
   const tailTimer = setInterval(() => {
     if (closing || inputSource !== "teams" || selectedTab == null) return;
-    const tail = store.db.prepare("SELECT id,text,updated FROM captions WHERE session=? AND source_key LIKE ? ORDER BY id DESC LIMIT 1").get(store.id, `${selectedTab}:%`);
+    const tail = store.db.prepare("SELECT id,source_key,text,updated FROM captions WHERE session=? AND source_key LIKE ? ORDER BY id DESC LIMIT 1").get(store.id, `${selectedTab}:%`);
     if (!tail || Date.now() - tail.updated < 4000 || (tailAttempt?.id === tail.id && tailAttempt.text === tail.text)) return;
     tailAttempt = { id: tail.id, text: tail.text };
     queueTranslation(tail);
@@ -578,7 +579,7 @@ export async function createApp({
         if (text?.trim()) {
           const key = `mic:${session}:${sequence}`;
           store.caption({ key, text, at });
-          const row = store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
+          const row = store.db.prepare("SELECT id,source_key,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
           queueTranslation(row);
           translatePending();
           enqueue(understand);
@@ -950,11 +951,11 @@ export async function createApp({
             // Teams exposes utterance identity, but no verified final flag. Keep the
             // latest utterance out of translation until a subsequent ID arrives.
             if (previousHead && previousHead.id !== head?.id) {
-              const completed = store.db.prepare("SELECT id,text FROM captions WHERE id=? AND session=?").get(previousHead.id, store.id);
+              const completed = store.db.prepare("SELECT id,source_key,text FROM captions WHERE id=? AND session=?").get(previousHead.id, store.id);
               if (completed) queueTranslation(completed);
             }
             for (const key of changedKeys) {
-              const row = store.db.prepare("SELECT id,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
+              const row = store.db.prepare("SELECT id,source_key,text FROM captions WHERE session=? AND source_key=?").get(store.id, key);
               if (row.id !== head?.id) queueTranslation(row);
             }
             translatePending();

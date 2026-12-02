@@ -8,10 +8,11 @@ import { once, EventEmitter } from "node:events";
 import { WebSocket } from "ws";
 import { Store, lectureDate } from "../server/store.mjs";
 import { createApp } from "../server/app.mjs";
+import { CAPTION_SEPARATOR } from "../server/translation-batch.mjs";
 
 const translationPayload = prompt => prompt.startsWith('{"context":') ? JSON.parse(prompt) : { text: prompt };
 
-test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新から1件ずつ復旧する", async t => {
+test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新3件をまとめて復旧する", async t => {
   const dir = mkdtempSync(join(tmpdir(), "fde-translation-recovery-"));
   const calls = [];
   let fail = true;
@@ -21,7 +22,7 @@ test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新か�
     calls.push({ payload, options });
     if (fail) { fail = false; throw new Error("simulated failure"); }
     options.onThread?.(options.threadId);
-    return "訳:" + payload.text;
+    return payload.text.split(CAPTION_SEPARATOR).map(text => "訳:" + text.trim()).join("\n" + CAPTION_SEPARATOR + "\n");
   } };
   const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44319, ai, translator, speech: { close() {} } });
   app.http.listen(44319, "127.0.0.1");
@@ -31,7 +32,7 @@ test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新か�
     const deadline = Date.now() + 2000;
     while (!check()) { if (Date.now() > deadline) throw Error("Timed out"); await new Promise(resolve => setTimeout(resolve, 10)); }
   };
-  for (let i = 0; i < 3; i++) app.store.caption({ key: "mic:recovery:" + i, text: "Caption " + i });
+  for (let i = 0; i < 4; i++) app.store.caption({ key: "mic:recovery:" + i, text: "Caption " + i });
   app.store.meta("translation-thread:" + app.store.id, "existing-thread");
   const ids = app.store.captions().map(c => c.id);
   await app.startAi();
@@ -40,7 +41,8 @@ test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新か�
   assert.equal(app.store.translatedCaptions().filter(c => c.translation).length, 0);
   await app.startAi();
   await wait(() => app.store.translatedCaptions().every(c => c.translation));
-  assert.deepEqual(calls.map(c => c.payload.text), ["Caption 2", "Caption 2", "Caption 1", "Caption 0"]);
+  const batch = ["Caption 1", "Caption 2", "Caption 3"].join("\n" + CAPTION_SEPARATOR + "\n");
+  assert.deepEqual(calls.map(c => c.payload.text), [batch, batch, "Caption 0"]);
   assert.ok(calls.every(c => c.options.threadId === "existing-thread"));
   for (const call of calls) {
     assert.equal(call.options.outputSchema, undefined);
@@ -48,6 +50,35 @@ test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新か�
   assert.deepEqual(app.store.translatedCaptions().map(c => [c.id, c.translation]), ids.map((id, i) => [id, "訳:Caption " + i]));
   assert.ok(calls[0].payload.context.length);
   assert.deepEqual(Object.keys(calls.at(-1).payload), ["text"]);
+  assert.equal(app.state().translationError, null);
+});
+
+test("マイクの一括回答が壊れたら単独で再処理し、処理中の修正原文を保持する", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "fde-batch-fallback-"));
+  const calls = [];
+  const ai = { status: {}, start: async () => {}, close() {} };
+  let app;
+  const translator = { ...ai, async ask(prompt) {
+    const text = translationPayload(prompt).text;
+    calls.push(text);
+    if (calls.length === 1) {
+      app.store.caption({ key: "mic:batch:2", text: "Corrected" });
+      await app.startAi();
+      return "区切りのない回答";
+    }
+    return "訳:" + text;
+  } };
+  app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, ai, translator, speech: { close() {} } });
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  for (let i = 0; i < 3; i++) app.store.caption({ key: "mic:batch:" + i, text: "Caption " + i });
+  await app.startAi();
+  const deadline = Date.now() + 2000;
+  while (!app.store.translatedCaptions().every(c => c.translation)) {
+    if (Date.now() > deadline) throw new Error("Timed out");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.deepEqual(calls.slice(1), ["Corrected", "Caption 1", "Caption 0"]);
+  assert.deepEqual(app.store.translatedCaptions().map(c => c.translation), ["訳:Caption 0", "訳:Caption 1", "訳:Corrected"]);
   assert.equal(app.state().translationError, null);
 });
 
