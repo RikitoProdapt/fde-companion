@@ -127,7 +127,6 @@ function App() {
   });
   const [resizing, setResizing] = useState(false);
   const [widthPreset, setWidthPreset] = useState<"questions" | "balanced" | "translation" | null>(null);
-  const [rightTab, setRightTab] = useState<"summary" | "subtitles">("subtitles");
   useEffect(() => {
     localStorage.setItem("fde:summary-width", String(sidebarWidth));
   }, [sidebarWidth]);
@@ -255,7 +254,7 @@ function App() {
     const update = () => {
       const selection = window.getSelection();
       const root = subtitleScroll.current;
-      if (rightTab !== "subtitles" || !selection || selection.isCollapsed || !root?.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
+      if (!selection || selection.isCollapsed || !root?.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
         if (!selectingText.current) setFrozenCaptions(null);
         setSelectionAction(null); return;
       }
@@ -279,7 +278,7 @@ function App() {
     window.addEventListener("resize", update);
     update();
     return () => { document.removeEventListener("selectionchange", update); document.removeEventListener("pointerup", finish); document.removeEventListener("pointercancel", finish); window.removeEventListener("resize", update); };
-  }, [rightTab]);
+  }, []);
   const scrollState = useRef<Record<"chat" | "subtitles", ScrollPosition>>({
     chat: { top: 0, follow: true },
     subtitles: { top: 0, follow: true },
@@ -411,13 +410,13 @@ function App() {
   }, [lastMessage?.id, lastMessage?.text]);
   useLayoutEffect(() => {
     const el = subtitleScroll.current;
-    if (!el || rightTab !== "subtitles") return;
+    if (!el) return;
     const saved = scrollState.current.subtitles;
     // Preserve the current selection while captions or translations update.
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && el.contains(selection.anchorNode)) return;
     if (saved.follow) { el.scrollTop = el.scrollHeight; saved.top = el.scrollTop; }
-  }, [rightTab, subtitleContent]);
+  }, [subtitleContent]);
   useEffect(() => {
     const el = textarea.current;
     if (el) {
@@ -975,7 +974,7 @@ function App() {
       </section>
       <div
         role="separator"
-        aria-label="質問と要約の幅を変更"
+        aria-label="質問と原文・翻訳の幅を変更"
         aria-orientation="vertical"
         aria-valuemin={220}
         aria-valuemax={Math.max(
@@ -1012,54 +1011,9 @@ function App() {
       >
         <span />
       </div>
-      <aside className="summary-pane" data-active={rightTab}>
-        <nav className="right-tabs" aria-label="右ペインの表示">
-          <button className="translation-tab" aria-pressed={rightTab === "subtitles"} onClick={() => setRightTab("subtitles")}><Icon name="translate" size={14} />原文・翻訳</button>
-          <button className="summary-tab" aria-pressed={rightTab === "summary"} onClick={() => setRightTab("summary")}><Icon name="notes" size={14} />要約</button>
-        </nav>
+      <aside className="translation-pane">
         <div className="right-window glass">
-        <div className="summary-view" hidden={rightTab !== "summary"}>
-        <header className="summary-toolbar">
-          <div className="summary-update-meta">
-            <span className="summary-updated-at">{state?.busy === "summary" ? "更新中" : state?.summaryAt ? time(state.summaryAt) + " 更新" : "自動更新"}</span>
-            <span className="summary-word-count">{Math.min(state?.pendingWords || 0, 300)} / 300 語</span>
-          </div>
-          <button
-            className="summary-create"
-            title="現在の項目を最初から整理して更新"
-            aria-label={state?.busy === "summary" ? "要約を更新中" : "要約を更新"}
-            aria-busy={state?.busy === "summary"}
-            disabled={!state?.captionCount || !!state?.busy || !online}
-            onClick={() => api("summary", {}).catch((e) => setError(e.message))}
-          >
-            <Icon name="refresh" size={16} />
-          </button>
-          <div
-            className="word-progress"
-            role="progressbar"
-            aria-label="自動更新までの字幕量"
-            aria-valuemin={0}
-            aria-valuemax={300}
-            aria-valuenow={Math.min(state?.pendingWords || 0, 300)}
-          >
-            <span style={{ width: Math.min(100, (state?.pendingWords || 0) / 3) + "%" }} />
-          </div>
-        </header>
-        <div className="summary-scroll pane-scroll">
-          {state?.summary ? (
-            <SummaryContent value={state.summary} />
-          ) : (
-            <p className="summary-pending">未生成</p>
-          )}
-          {state?.autoError && (
-            <div className="summary-error error-notice" role="alert">
-              <Icon name="warning" size={14} />
-              <span>{state.autoError}</span>
-            </div>
-          )}
-        </div>
-        </div>
-        <div className="translation-view" hidden={rightTab !== "subtitles"}>
+        <div className="translation-view">
           {!!displayedCaptions.length && (
             <div className="subtitle-labels">
               <span><Icon name="captions" size={14} />原文</span>
@@ -1301,93 +1255,6 @@ const MarkdownText = React.memo(function MarkdownText({ text, streaming = false,
     </ReactMarkdown>
   );
 });
-type SummaryPoint = { title: string; details: string[]; example: string };
-function SummaryContent({ value }: { value: string }) {
-  let summary: {
-    topic: string;
-    points: SummaryPoint[];
-    terms: { term: string; meaning: string }[];
-  };
-  try {
-    const parsed = JSON.parse(value);
-    if (
-      typeof parsed.topic !== "string" ||
-      !Array.isArray(parsed.points) ||
-      !Array.isArray(parsed.terms)
-    )
-      throw new Error();
-    summary = {
-      ...parsed,
-      points: parsed.points.map((point: SummaryPoint | string) =>
-        typeof point === "string"
-          ? { title: "", details: [point], example: "" }
-          : point,
-      ),
-    };
-  } catch {
-    return (
-      <div className="markdown summary-markdown">
-        <MarkdownText text={value} />
-      </div>
-    );
-  }
-  return (
-    <div className="fixed-summary markdown">
-      <section className="summary-topic-section">
-        <h3>テーマ</h3>
-        <p className="summary-topic">{summary.topic || "—"}</p>
-      </section>
-      <section>
-        <h3>
-          <Icon name="notes" size={13} />
-          要点
-        </h3>
-        {summary.points.length ? (
-          <ol className="summary-cards">
-            {summary.points.map((point, i) => (
-              <li className="summary-card" key={i}>
-                {point.title && <h4>{point.title}</h4>}
-                <ul>
-                  {point.details.map((detail, j) => (
-                    <li key={j}>
-                      <MarkdownText text={detail} />
-                    </li>
-                  ))}
-                </ul>
-                {point.example && (
-                  <div className="point-example">
-                    <span>例</span>
-                    <MarkdownText text={point.example} />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="summary-pending">—</p>
-        )}
-      </section>
-      <section>
-        <h3>
-          <Icon name="translate" size={13} />
-          用語
-        </h3>
-        {summary.terms.length ? (
-          <dl className="summary-terms">
-            {summary.terms.map((item, i) => (
-              <div key={i}>
-                <dt>{item.term}</dt>
-                <dd>{item.meaning}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="summary-pending">—</p>
-        )}
-      </section>
-    </div>
-  );
-}
 function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
     copy: "M9 8h11v13H9zM15 8V3H4v13h5",
