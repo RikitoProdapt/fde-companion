@@ -8,7 +8,7 @@ $packageRoot = Join-Path $staging $packageName
 $zip = Join-Path $releaseRoot ($packageName + ".zip")
 New-Item -ItemType Directory -Path $packageRoot -Force | Out-Null
 $files = @("package.json", "package-lock.json", "Start.cmd", "README.md", "DISTRIBUTION.md", "AGENTS.md", "DESIGN.md", "index.html", "tsconfig.json", "vite.config.ts", ".env.example", ".gitignore")
-$folders = @("server", "src", "extension", "scripts", "tests", "dist")
+$folders = @("server", "src", "public", "docs", "extension", "scripts", "tests", "dist")
 if (-not (Test-Path -LiteralPath (Join-Path $projectRoot "dist/index.html"))) { throw "Run npm.cmd run build first." }
 foreach ($entry in ($files + $folders)) {
     Copy-Item -LiteralPath (Join-Path $projectRoot $entry) -Destination $packageRoot -Recurse
