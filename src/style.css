@@ -978,13 +978,30 @@ select:focus-visible,
   background: var(--question);
   border-color: var(--question-highlight);
 }
-.quick-send .quick-restroom {
-  background: linear-gradient(105deg, #80505b, #806344, #62713e, #377164, #456d89, #70518a);
+.quick-send .quick-restroom,
+.quick-send .quick-restroom:hover:not(:disabled),
+.message.user.restroom .message-content {
+  background: linear-gradient(105deg, #962a4b, #91430f, #70660d, #146c4b, #1c579b, #6935a0, #962a4b);
+  background-size: 400% 100%;
+  animation: restroom-rainbow 5s linear infinite;
   border-color: #c1a7bf;
 }
 .quick-send .quick-restroom:hover:not(:disabled) {
-  background: linear-gradient(105deg, #98606c, #98764f, #75864a, #438776, #5481a1, #8561a3);
+  filter: brightness(1.15);
   border-color: #e5cde4;
+}
+.message.user.restroom time {
+  color: #e8e8e8;
+}
+@keyframes restroom-rainbow {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .quick-send .quick-restroom,
+  .message.user.restroom .message-content {
+    animation: none;
+  }
 }
 .composer {
   display: flex;

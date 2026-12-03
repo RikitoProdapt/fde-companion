@@ -919,7 +919,7 @@ function App() {
             ))}
             <button type="button" className="quick-restroom" disabled={sending || !state || !online || state.busy === "answer"}
               onClick={() => { scrollState.current.chat.follow = true; void api("restroom", {}).catch(e => setError(e.message)); }}>
-              今トイレ行っていいですか？
+              今トイレ行っていいですか？🚽
             </button>
           </div>
           <form className="composer" ref={composer} onSubmit={submit} onPointerDownCapture={event => { if (event.ctrlKey) enableCtrlScreen(); }}>
@@ -1116,7 +1116,7 @@ const MessageRow = React.memo(function MessageRow({
     try { return JSON.parse(message.context || "null")?.translatedSlide as SlideTranslation | undefined; } catch { return undefined; }
   }, [message.context]);
   return (
-    <article className={"message " + message.role}>
+    <article className={"message " + message.role + (message.role === "user" && message.text === "今トイレ行っていいですか？🚽" ? " restroom" : "")}>
       <div className="message-content">
         <small>
           {message.role !== "user" && (

@@ -67,7 +67,7 @@ test("トイレのクイック質問はAI未接続でも固定文を保存し、
   assert.equal(app.store.messages().length, 0);
   const response = await fetch(url, { method: "POST", headers: { "X-Local-Token": app.token } });
   assert.equal(response.status, 200);
-  assert.deepEqual(app.store.messages().map(m => [m.role, m.text]), [["user", "今トイレ行っていいですか？"], ["assistant", "知らんわ"]]);
+  assert.deepEqual(app.store.messages().map(m => [m.role, m.text]), [["user", "今トイレ行っていいですか？🚽"], ["assistant", "知らんわ"]]);
   assert.equal(calls, 0);
   assert.equal(app.state().busy, null);
 });

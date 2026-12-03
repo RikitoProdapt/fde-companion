@@ -649,7 +649,7 @@ export async function createApp({
     res.json({ ok: true });
   });
   app.post("/api/restroom", (_req, res) => {
-    for (const [role, text] of [["user", "今トイレ行っていいですか？"], ["assistant", "知らんわ"]]) {
+    for (const [role, text] of [["user", "今トイレ行っていいですか？🚽"], ["assistant", "知らんわ"]]) {
       notify("message", { message: store.message(role, text, { localReply: true }) });
     }
     res.json({ ok: true });
