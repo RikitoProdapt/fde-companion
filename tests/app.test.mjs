@@ -54,6 +54,24 @@ test("APIの質問はサブスクの送信済み記録と分離し、2回目か�
 
 const translationPayload = prompt => prompt.startsWith('{"context":') ? JSON.parse(prompt) : { text: prompt };
 
+test("トイレのクイック質問はAI未接続でも固定文を保存し、LLMを呼ばない", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "fde-restroom-"));
+  let calls = 0;
+  const ai = { status: { ready: false }, start: async () => {}, ask: async () => { calls++; throw new Error("must not call"); }, close() {} };
+  const app = await createApp({ root: fileURLToPath(new URL("../", import.meta.url)), dataDir: dir, port: 44323, ai, translator: ai, screenAi: ai, speech: { close() {} } });
+  app.http.listen(44323, "127.0.0.1");
+  await once(app.http, "listening");
+  t.after(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  const url = "http://127.0.0.1:44323/api/restroom";
+  assert.equal((await fetch(url, { method: "POST" })).status, 401);
+  assert.equal(app.store.messages().length, 0);
+  const response = await fetch(url, { method: "POST", headers: { "X-Local-Token": app.token } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(app.store.messages().map(m => [m.role, m.text]), [["user", "今トイレ行っていいですか？"], ["assistant", "知らんわ"]]);
+  assert.equal(calls, 0);
+  assert.equal(app.state().busy, null);
+});
+
 test("翻訳失敗で字幕を捨てず、既存スレッドのまま最新3件をまとめて復旧する", async t => {
   const dir = mkdtempSync(join(tmpdir(), "fde-translation-recovery-"));
   const calls = [];

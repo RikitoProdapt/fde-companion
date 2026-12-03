@@ -277,7 +277,7 @@ export async function createApp({
     const plan = await selectScreens(store, contextId, frame, !!currentFrame);
     const screenSelectionMs = Math.round(performance.now() - started);
     if (signal?.aborted) throw new Error("回答を停止しました。");
-    const history = nativeThread ? [] : store.messages(1000).filter(m => m.id !== userId && m.role !== "system" && m.text);
+    const history = nativeThread ? [] : store.messages(1000).filter(m => m.id !== userId && m.role !== "system" && m.text && m.context !== '{"localReply":true}');
     const lecture = {};
     if (captions.length) lecture.captions = captions.map(({ id, text, at }) => ({ id, text, at }));
     if (plan.selected.length) lecture.images = plan.selected.map(({ role, at }) => ({ role, at }));
@@ -646,6 +646,12 @@ export async function createApp({
     }
     if (record.firstRenderMs === undefined || (phase === "complete-render" && record.completeRenderMs === undefined)) return res.status(400).json({ error: "計測値が不足しています。" });
     await appendFile(join(dataDir, "question-client-timing.jsonl"), JSON.stringify(record) + "\n", "utf8");
+    res.json({ ok: true });
+  });
+  app.post("/api/restroom", (_req, res) => {
+    for (const [role, text] of [["user", "今トイレ行っていいですか？"], ["assistant", "知らんわ"]]) {
+      notify("message", { message: store.message(role, text, { localReply: true }) });
+    }
     res.json({ ok: true });
   });
   app.post("/api/chat", (req, res) => {

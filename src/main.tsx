@@ -917,6 +917,10 @@ function App() {
                 {question.label}
               </button>
             ))}
+            <button type="button" className="quick-restroom" disabled={sending || !state || !online || state.busy === "answer"}
+              onClick={() => { scrollState.current.chat.follow = true; void api("restroom", {}).catch(e => setError(e.message)); }}>
+              今トイレ行っていいですか？
+            </button>
           </div>
           <form className="composer" ref={composer} onSubmit={submit} onPointerDownCapture={event => { if (event.ctrlKey) enableCtrlScreen(); }}>
             <button type="button" className="icon-button question-screen-toggle" aria-label="送信時に共有画面を取得" aria-pressed={(screenWithQuestion || ctrlScreen) && active}

@@ -978,6 +978,14 @@ select:focus-visible,
   background: var(--question);
   border-color: var(--question-highlight);
 }
+.quick-send .quick-restroom {
+  background: linear-gradient(105deg, #80505b, #806344, #62713e, #377164, #456d89, #70518a);
+  border-color: #c1a7bf;
+}
+.quick-send .quick-restroom:hover:not(:disabled) {
+  background: linear-gradient(105deg, #98606c, #98764f, #75864a, #438776, #5481a1, #8561a3);
+  border-color: #e5cde4;
+}
 .composer {
   display: flex;
   align-items: center;
