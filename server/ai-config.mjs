@@ -12,6 +12,7 @@ export function createAI(role, cwd, env = process.env) {
     cwd, model: env[prefix + "_MODEL"] || (screen && env.FDE_QUESTION_MODEL) || (translation ? "gpt-6-luna" : "gpt-6.1-sol"),
     effort: env[prefix + "_EFFORT"] ?? (translation || screen ? "low" : "medium"),
     instructions: screen ? SCREEN_DEDUP_INSTRUCTION : translation ? TRANSLATION_INSTRUCTIONS : LECTURE_INSTRUCTIONS,
+    webSearch: !screen && !translation,
     reuseThread: !screen, autoCompactTokenLimit: screen ? undefined : translation ? 96000 : 400000,
   };
   return provider === "openai" ? new OpenAI({ ...options, key: env.OPENAI_API_KEY, store: !screen, imageDetail: screen ? "low" : "auto", maxOutputTokens: screen ? 4000 : undefined }) : new Codex(options);

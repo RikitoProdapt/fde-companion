@@ -9,7 +9,7 @@ import { LECTURE_INSTRUCTIONS as INSTRUCTIONS } from "./prompts.mjs";
 export { INSTRUCTIONS };
 
 export class Codex extends EventEmitter {
-  constructor({ cwd, binary = process.env.CODEX_BIN || "codex", model = "gpt-6.1-sol", effort = "medium", instructions = INSTRUCTIONS, reuseThread = false, autoCompactTokenLimit } = {}) {
+  constructor({ cwd, binary = process.env.CODEX_BIN || "codex", model = "gpt-6.1-sol", effort = "medium", instructions = INSTRUCTIONS, reuseThread = false, autoCompactTokenLimit, webSearch = false } = {}) {
     super();
     this.cwd = cwd;
     this.binary = binary;
@@ -17,7 +17,8 @@ export class Codex extends EventEmitter {
     this.effort = effort;
     this.instructions = instructions;
     this.reuseThread = reuseThread;
-    this.threadConfig = autoCompactTokenLimit === undefined ? {} : { model_auto_compact_token_limit: autoCompactTokenLimit };
+    this.webSearch = webSearch;
+    this.threadConfig = { web_search: webSearch ? "live" : "disabled", ...(autoCompactTokenLimit === undefined ? {} : { model_auto_compact_token_limit: autoCompactTokenLimit }) };
     this.loadedThreadId = null;
     this.nextId = 1;
     this.pending = new Map();
@@ -63,7 +64,7 @@ export class Codex extends EventEmitter {
       "-c",
       "features.apps=false",
       "-c",
-      'web_search="disabled"',
+      `web_search="${this.threadConfig.web_search}"`,
       "-c",
       'approval_policy="never"',
       "-c",
@@ -249,7 +250,6 @@ export class Codex extends EventEmitter {
           baseInstructions: this.instructions,
           config: {
             ...this.threadConfig,
-            web_search: "disabled",
             "features.shell_tool": false,
             "features.apps": false,
           },

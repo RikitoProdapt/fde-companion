@@ -65,7 +65,7 @@ test("通常の質問用接続の動作は維持する", async () => {
   const client = new FakeTransport();
   await client.ask("question", { threadId: "question-thread" });
   assert.deepEqual(client.calls.map(([method]) => method), ["thread/resume", "turn/start", "thread/unsubscribe"]);
-  assert.deepEqual(client.threadConfigs, [{}]);
+  assert.deepEqual(client.threadConfigs, [{ web_search: "disabled" }]);
 });
 
 test("手動停止と応答期限超過を異なる理由で通知する", async () => {
@@ -136,6 +136,16 @@ test("候補画像と現在画像を指定した順番で同じ質問に添付�
   const client = new FakeTransport();
   await client.ask("explain", { image: "previous-screen", images: ["current-screen"] });
   assert.deepEqual(client.inputs[0].filter(item => item.type === "image").map(item => item.url), ["previous-screen", "current-screen"]);
+});
+
+test("質問のWeb検索設定は新規・既存スレッドへ適用し、検索回数を計測する", async () => {
+  const client = new FakeTransport({ webSearch: true });
+  client.notifications = [{ method: "item/completed", params: { item: { type: "webSearch" } } }];
+  let timing;
+  await client.ask("search", { onThread() {}, onTiming: record => { timing = record; } });
+  await client.ask("follow-up", { threadId: "lecture-a" });
+  assert.deepEqual(client.threadConfigs.map(c => c.web_search), ["live", "live"]);
+  assert.equal(timing.webSearchCount, 1);
 });
 
 test("スレッド再開中に中断された要約は新しい生成を開始しない", async () => {

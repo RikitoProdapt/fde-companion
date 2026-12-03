@@ -49,7 +49,7 @@ test("APIの質問はサブスクの送信済み記録と分離し、2回目か�
   assert.equal(calls[1].previous_response_id, "resp_1");
   assert.deepEqual(JSON.parse(calls[1].input[0].content[0].text).lecture.captions.map(row => row.text), ["Second caption"]);
   assert.equal(app.store.nativeThread(chatId), "codex_old");
-  assert.equal(app.store.nativeThread("openai:" + chatId), "resp_2");
+  assert.equal(app.store.nativeThread("openai:" + chatId), `api:${ai.instructionVersion}:resp_2`);
 });
 
 const translationPayload = prompt => prompt.startsWith('{"context":') ? JSON.parse(prompt) : { text: prompt };

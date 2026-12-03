@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
 import { TurnTiming } from "./turn-timing.mjs";
+import { createHash } from "node:crypto";
 
 export class OpenAI extends EventEmitter {
-  constructor({ model, effort, instructions, key = process.env.OPENAI_API_KEY, fetcher = fetch, store = true, imageDetail = "auto", maxOutputTokens } = {}) {
+  constructor({ model, effort, instructions, key = process.env.OPENAI_API_KEY, fetcher = fetch, store = true, imageDetail = "auto", maxOutputTokens, webSearch = false } = {}) {
     super();
     this.model = model;
     this.effort = effort;
@@ -12,7 +13,9 @@ export class OpenAI extends EventEmitter {
     this.store = store;
     this.imageDetail = imageDetail;
     this.maxOutputTokens = maxOutputTokens;
+    this.webSearch = webSearch;
     this.contextKey = "openai";
+    this.instructionVersion = createHash("sha256").update(instructions || "").digest("hex").slice(0, 12);
     this.status = { ready: false, auth: "api", model, effort, error: null };
   }
   async start() {
@@ -39,11 +42,14 @@ export class OpenAI extends EventEmitter {
     try {
       aborted.throwIfAborted();
       const content = [{ type: "input_text", text: prompt }, ...[image, ...images].filter(Boolean).map(url => ({ type: "input_image", image_url: url, detail: this.imageDetail }))];
-      const input = [...(threadId ? [] : [{ role: "developer", content: this.instructions }]), { role: "user", content }];
+      const checkpoint = threadId?.match(/^api:([0-9a-f]{12}):(.+)$/);
+      const previousId = checkpoint ? checkpoint[2] : threadId;
+      const input = [...(checkpoint?.[1] === this.instructionVersion ? [] : [{ role: "developer", content: this.instructions }]), { role: "user", content }];
       const body = {
         model: this.model, input, stream: true, store: this.store,
+        ...(this.webSearch && !outputSchema ? { tools: [{ type: "web_search" }] } : {}),
         ...(this.maxOutputTokens ? { max_output_tokens: this.maxOutputTokens } : {}),
-        ...(threadId ? { previous_response_id: threadId } : {}),
+        ...(previousId ? { previous_response_id: previousId } : {}),
         ...(this.effort ? { reasoning: { effort: this.effort } } : {}),
         ...(outputSchema ? { text: { format: { type: "json_schema", name: "result", strict: true, schema: outputSchema } } } : {}),
       };
@@ -77,6 +83,7 @@ export class OpenAI extends EventEmitter {
           const data = frame.split("\n").filter(line => line.startsWith("data:")).map(line => line.slice(5).trimStart()).join("\n");
           if (!data || data === "[DONE]") continue;
           const event = JSON.parse(data);
+          if (event.type === "response.output_item.done" && event.item?.type === "web_search_call") timing.record.webSearchCount = (timing.record.webSearchCount || 0) + 1;
           if (event.type === "response.output_text.delta") {
             text += event.delta;
             timing.notification("item/agentMessage/delta", { delta: event.delta });
@@ -88,7 +95,11 @@ export class OpenAI extends EventEmitter {
       }
       aborted.throwIfAborted();
       if (completed?.status !== "completed" || !completed.id) throw new Error("OpenAI APIの接続が回答完了前に終了しました。");
-      const result = completed.output?.flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("") || text;
+      const parts = completed.output?.flatMap(item => item.content || []).filter(part => part.type === "output_text") || [];
+      let result = parts.map(part => part.text).join("") || text;
+      const sources = new Map(parts.flatMap(part => part.annotations || []).filter(a => a.type === "url_citation" && /^https?:\/\//.test(a.url)).map(a => [a.url, a.title || a.url]));
+      const links = [...sources].filter(([url]) => !result.includes(url)).map(([url, title]) => `[${title.replace(/[\[\]\\]/g, "")}](${url.replace(/\(/g, "%28").replace(/\)/g, "%29")})`);
+      if (links.length) result += "\n\n" + links.join(" · ");
       if (!result.trim()) throw new Error("OpenAI APIから空の回答が返りました。");
       timing.record.turnId = completed.id;
       timing.mark("turnComplete");
@@ -97,7 +108,7 @@ export class OpenAI extends EventEmitter {
         inputTokens: usage.input_tokens, cachedInputTokens: usage.input_tokens_details?.cached_tokens || 0,
         outputTokens: usage.output_tokens, reasoningOutputTokens: usage.output_tokens_details?.reasoning_tokens || 0,
       };
-      onThread?.(completed.id);
+      onThread?.(`api:${this.instructionVersion}:${completed.id}`);
       onInput?.();
       status = "completed";
       return result;

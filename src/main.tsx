@@ -1248,6 +1248,7 @@ const MarkdownText = React.memo(function MarkdownText({ text, streaming = false,
       </div>;
     },
     table: ({ node, ...props }) => <div className="table-scroll"><table {...props} /></div>,
+    a: ({ node, href, ...props }) => <a {...props} href={href} target={/^https?:\/\//i.test(href || "") ? "_blank" : undefined} rel="noopener noreferrer" />,
   }), [streaming]);
   return (
     <ReactMarkdown

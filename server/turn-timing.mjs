@@ -11,6 +11,7 @@ export class TurnTiming {
   elapsed() { return Math.round((this.clock() - this.started) * 10) / 10; }
   mark(name) { this.record.marks[name] = this.elapsed(); }
   notification(method, params) {
+    if (method === "item/completed" && params.item?.type === "webSearch") this.record.webSearchCount = (this.record.webSearchCount || 0) + 1;
     if (params.item?.type === "contextCompaction") {
       if (method === "item/started") this.mark("compactionStarted");
       if (method === "item/completed") this.mark("compactionComplete");

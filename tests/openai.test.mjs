@@ -20,10 +20,12 @@ test("APIキーがあっても既定はサブスクで、方式・モデル・�
   const subscription = createAI("question", ".", { OPENAI_API_KEY: "test-key" });
   assert.ok(subscription instanceof Codex);
   assert.equal(subscription.model, "gpt-6.1-sol");
+  assert.equal(subscription.webSearch, true);
   const api = createAI("translation", ".", { FDE_AI_PROVIDER: "openai", FDE_TRANSLATION_MODEL: "chosen-model", FDE_TRANSLATION_EFFORT: "", OPENAI_API_KEY: "test-key" });
   assert.ok(api instanceof OpenAI);
   assert.equal(api.model, "chosen-model");
   assert.equal(api.effort, "");
+  assert.equal(api.webSearch, false);
   assert.equal(JSON.stringify(api.status).includes("test-key"), false);
   assert.throws(() => createAI("question", ".", { FDE_AI_PROVIDER: "typo" }), /FDE_AI_PROVIDER/);
 });
@@ -34,12 +36,32 @@ test("画像判定も共通方式と質問モデルを継承し、明示した�
   assert.ok(subscription instanceof Codex);
   assert.equal(subscription.model, "gpt-6-luna");
   assert.equal(subscription.reuseThread, false);
+  assert.equal(subscription.webSearch, false);
   const api = createAI("screen", ".", { ...env, FDE_SCREEN_DEDUP_PROVIDER: "openai", FDE_SCREEN_DEDUP_MODEL: "chosen-screen-model", FDE_SCREEN_DEDUP_EFFORT: "" });
   assert.ok(api instanceof OpenAI);
   assert.equal(api.model, "chosen-screen-model");
   assert.equal(api.effort, "");
   assert.equal(api.store, false);
   assert.equal(api.imageDetail, "low");
+  assert.equal(api.webSearch, false);
+});
+
+test("APIの検索は質問だけに提供し、出典をリンクにして検索回数も残す", async () => {
+  const requests = [];
+  const api = new OpenAI({ model: "test-model", instructions: "current rules", key: "test-key", webSearch: true, fetcher: async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    const event = completed();
+    event.response.output[0].content[0].annotations = [{ type: "url_citation", url: "https://www.jsonrpc.org/specification", title: "JSON-RPC specification" }];
+    return stream([{ type: "response.output_item.done", item: { type: "web_search_call" } }, event]);
+  } });
+  let timing;
+  const result = await api.ask("search", { onTiming: r => { timing = r; } });
+  assert.deepEqual(requests[0].tools, [{ type: "web_search" }]);
+  assert.match(result, /\[JSON-RPC specification\]\(https:\/\/www.jsonrpc.org\/specification\)/);
+  assert.equal(timing.webSearchCount, 1);
+  assert.notEqual(api.instructionVersion, new OpenAI({ instructions: "old rules", webSearch: true }).instructionVersion);
+  await api.ask("slide", { outputSchema: { type: "object", properties: {}, additionalProperties: false } });
+  assert.equal("tools" in requests[1], false);
 });
 
 test("APIは画像と構造化出力を送信し、UTF-8分割を処理して差分表示・文脈・usageを引き継ぐ", async () => {
@@ -54,7 +76,7 @@ test("APIは画像と構造化出力を送信し、UTF-8分割を処理して差
     onDelta: delta => deltas.push(delta), onInput: () => acknowledged++, onThread: id => saved.push(id), onTiming: record => timing.push(record),
   }), "日本語");
   assert.deepEqual(deltas, ["日本", "語"]);
-  assert.deepEqual(saved, ["resp_1"]);
+  assert.deepEqual(saved, [`api:${api.instructionVersion}:resp_1`]);
   assert.equal(acknowledged, 1);
   assert.equal(requests[0].body.input[0].role, "developer");
   assert.equal(requests[0].body.input[1].content.filter(c => c.type === "input_image").length, 2);
@@ -66,6 +88,10 @@ test("APIは画像と構造化出力を送信し、UTF-8分割を処理して差
   assert.equal(requests[1].body.previous_response_id, "resp_1");
   assert.equal(requests[1].body.input.length, 1);
   assert.equal(requests[1].body.input[0].role, "user");
+  const updated = new OpenAI({ model: "chosen-model", instructions: "updated rules", key: "test-key", fetcher: api.fetcher });
+  await updated.ask("third", { threadId: saved[0] });
+  assert.equal(requests[2].body.previous_response_id, "resp_1");
+  assert.equal(requests[2].body.input[0].content, "updated rules");
 });
 
 test("APIキー不足・認証失敗・途中切断は文脈を確定せず、サブスクに逃がさない", async () => {
