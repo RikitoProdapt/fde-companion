@@ -25,6 +25,8 @@ npm.cmd run setup:speech
 
 Chromeの`chrome://extensions`、またはEdgeの`edge://extensions`を開き、デベロッパーモードをオンにして「展開して読み込み」から付属の`extension`フォルダを選びます。以後、このフォルダを移動しないでください。
 
+拡張は、対象Teamsタブを裏でも動かすために`debugger`権限を使います。取得中はブラウザ上部にデバッグ接続の通知が出ます。会議ボタンや音声設定は操作しません。停止・対象タブの変更・Companionとの切断で解除します。
+
 ## 起動
 
 `Start.cmd`をダブルクリックし、ChromeまたはEdgeで http://127.0.0.1:4318 を開きます。終了するときは起動したコンソールでCtrl+Cを押します。

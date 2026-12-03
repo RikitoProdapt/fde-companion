@@ -2,13 +2,14 @@
   "manifest_version": 3,
   "name": "FDE Traning Companion",
   "description": "表示中のTeams文字起こしを、PC内のFDE Traning Companionへ送ります。",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "minimum_chrome_version": "119",
   "permissions": [
     "storage",
     "tabs",
     "alarms",
-    "scripting"
+    "scripting",
+    "debugger"
   ],
   "host_permissions": [
     "http://127.0.0.1:4318/*",

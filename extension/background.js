@@ -1,3 +1,5 @@
+importScripts("tab-activity.js");
+const tabActivity = new FDETabActivity(chrome);
 const LOCAL = "http://127.0.0.1:4318";
 const TEAM_URLS = [
   "https://teams.microsoft.com/*",
@@ -100,6 +102,8 @@ async function readerRequest(operation, milliseconds = 3000) {
 }
 async function applyConfig() {
   const tabs = await chrome.tabs.query({ url: TEAM_URLS });
+  const keepActive = socket?.readyState === WebSocket.OPEN && (config.enabled || config.screenEnabled) && tabs.some(tab => tab.id === config.selectedTab);
+  await tabActivity.setTarget(keepActive ? config.selectedTab : null).catch(error => console.warn("Teams tab activity failed:", error.message));
   for (const tab of tabs) {
     const message = {
       type: "config",
